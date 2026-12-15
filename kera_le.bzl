@@ -284,6 +284,7 @@ def define_kera_le():
         "net/qrtr/qrtr-smd.ko",
         "net/qrtr/qrtr-tun.ko",
         "net/wireless/cfg80211.ko",
+        "net/wireless/realtek/rtl8xxxu/rtl8xxxu.ko",
         "sound/soc/codecs/snd-soc-hdmi-codec.ko",
         "sound/usb/snd-usb-audio-qmi.ko",
     ]
