@@ -252,7 +252,7 @@ jobs:
             KPM_PATCH="off"
           fi
           
-          LTO_VAL="full"
+          LTO_VAL="thin"
           if [ "$INPUT_KPM" == "on" ] || [ "$ACTUAL_ROOT" == "apatch" ] || [ "$ACTUAL_ROOT" == "folkpatch" ]; then
             LTO_VAL="thin"
           fi
