@@ -1,17 +1,8 @@
 #!/bin/bash
 set -e
 
-# ==========================================
-# Cleanup Trap
-# ==========================================
-cleanup() {
-    # Revert dynamic Baseband-guard modifications to keep git tree clean
-    git checkout security/Kconfig security/Makefile security/selinux/ include/linux/sched.h 2>/dev/null || true
-    rm -f security/baseband-guard
-    # Revert NetHunter WiFi injection source patches
-    git checkout -- net/wireless/chan.c net/mac80211/cfg.c net/mac80211/tx.c 2>/dev/null || true
-}
-trap cleanup EXIT
+# Do not run git checkout from an EXIT trap. The build must never discard
+# pre-existing user/source changes. CI uses a disposable checkout instead.
 
 # ==========================================
 # Konoha Kernel Build Script
@@ -27,6 +18,8 @@ trap cleanup EXIT
 #   autofdo=on|off        AutoFDO (default: off; requires a matching profile)
 #   droidspaces=on|off    Droidspaces support (default: off)
 #   nethunter=on|off      Kali NetHunter support (default: off)
+#   baseband_guard=on|off Optional Baseband-guard integration (default: off)
+#   defconfig=NAME       Kernel defconfig (default: generic_le_defconfig)
 # ==========================================
 
 VERSION="1.1"
@@ -50,6 +43,8 @@ for arg in "$@"; do
         data_exploit=*) DATA_EXPLOIT="${arg#*=}" ;;
         droidspaces=*) DROIDSPACES="${arg#*=}" ;;
         nethunter=*) NETHUNTER="${arg#*=}" ;;
+        baseband_guard=*) BASEBAND_GUARD="${arg#*=}" ;;
+        defconfig=*) DEFCONFIG="${arg#*=}" ;;
         debug=*) DEBUG_MODE="${arg#*=}" ;;
         kernel_name=*) KERNEL_NAME="${arg#*=}" ;;
         spoof_uname=*) SPOOF_UNAME="${arg#*=}" ;;
@@ -59,13 +54,19 @@ done
 
 
 echo "Applying Custom Kernel Name and Spoof Uname..."
+DEFCONFIG="${DEFCONFIG:-generic_le_defconfig}"
+DEFCONFIG_FILE="$(pwd)/arch/arm64/configs/$DEFCONFIG"
+if [ ! -f "$DEFCONFIG_FILE" ]; then
+    echo "[-] Defconfig not found: $DEFCONFIG_FILE"
+    exit 1
+fi
 if [ -n "$KERNEL_NAME" ]; then
-    sed -i "s/CONFIG_LOCALVERSION=\".*\"/CONFIG_LOCALVERSION=\"$KERNEL_NAME\"/g" arch/arm64/configs/konoha_defconfig
+    sed -i "s/CONFIG_LOCALVERSION=\".*\"/CONFIG_LOCALVERSION=\"$KERNEL_NAME\"/g" "$DEFCONFIG_FILE"
 fi
 
 if [ "$SPOOF_UNAME" == "on" ]; then
     # Spoof to standard Android stock naming (remove custom localversion)
-    sed -i 's/CONFIG_LOCALVERSION=.*/CONFIG_LOCALVERSION=\"\"/g' arch/arm64/configs/konoha_defconfig
+    sed -i 's/CONFIG_LOCALVERSION=.*/CONFIG_LOCALVERSION=\"\"/g' "$DEFCONFIG_FILE"
 fi
 
 # ==========================================
@@ -82,6 +83,7 @@ if [ "$#" -gt 0 ]; then
     [ -z "$BYPASSCHARGING" ] && BYPASSCHARGING="off"
     [ -z "$DROIDSPACES" ] && DROIDSPACES="off"
     [ -z "$NETHUNTER" ] && NETHUNTER="off"
+    [ -z "$BASEBAND_GUARD" ] && BASEBAND_GUARD="off"
     [ -z "$DEBUG_MODE" ] && DEBUG_MODE="off"
 else
     NON_INTERACTIVE=0
@@ -254,9 +256,10 @@ fi
 [ -z "$KGSL_EXPLOIT" ] && KGSL_EXPLOIT="off"
 [ -z "$DATA_EXPLOIT" ] && DATA_EXPLOIT="off"
 [ -z "$AUTOFDO" ] && AUTOFDO="off"
+[ -z "$BASEBAND_GUARD" ] && BASEBAND_GUARD="off"
 
 # Reject invalid boolean inputs instead of silently falling back.
-for setting in HARDENED KPM BYPASSCHARGING DROIDSPACES NETHUNTER HTSR WIFI_EXPLOIT KGSL_EXPLOIT DATA_EXPLOIT AUTOFDO DEBUG_MODE SPOOF_UNAME; do
+for setting in HARDENED KPM BYPASSCHARGING DROIDSPACES NETHUNTER BASEBAND_GUARD HTSR WIFI_EXPLOIT KGSL_EXPLOIT DATA_EXPLOIT AUTOFDO DEBUG_MODE SPOOF_UNAME; do
     value="${!setting}"
     if [ -n "$value" ] && [ "$value" != "on" ] && [ "$value" != "off" ]; then
         echo "[-] Invalid value for ${setting}: ${value} (expected on/off)"
@@ -409,6 +412,7 @@ echo " KGSL Exploit: ${KGSL_EXPLOIT^^}"
 echo " Data Exploit: ${DATA_EXPLOIT^^}"
 echo " Debug Mode:   ${DEBUG_MODE^^}"
 echo " NetHunter: ${NETHUNTER^^}"
+echo " Baseband-guard: ${BASEBAND_GUARD^^}"
 [ "$VARIANT" != "stock" ] && echo " Variant:   ${VARIANT} ($REPO_NAME)" || echo " Variant:   stock"
 echo " LTO:       ${LTO_TYPE^^}"
 if [ "$VARIANT" != "stock" ]; then
@@ -480,15 +484,20 @@ if [ "$KPM" == "on" ]; then
 fi
 
 # ==========================================
-# Baseband-guard Setup
+# Optional Baseband-guard Setup
+# Disabled until compatibility with this Kera LE source is audited.
 # ==========================================
-BBG_DIR="$KERNEL_DIR/Baseband-guard"
-if [ ! -d "$BBG_DIR" ]; then
-    echo "[+] Cloning Baseband-guard..."
-    git clone https://github.com/vc-teahouse/Baseband-guard.git "$BBG_DIR"
+if [ "$BASEBAND_GUARD" == "on" ]; then
+    BBG_DIR="$KERNEL_DIR/Baseband-guard"
+    if [ ! -d "$BBG_DIR" ]; then
+        echo "[+] Cloning Baseband-guard..."
+        git clone https://github.com/vc-teahouse/Baseband-guard.git "$BBG_DIR"
+    fi
+    echo "[+] Running Baseband-guard setup (experimental)..."
+    (cd "$KERNEL_DIR" && sh "$BBG_DIR/setup.sh")
+else
+    echo "[+] Baseband-guard skipped (default: off)."
 fi
-echo "[+] Running Baseband-guard setup..."
-(cd "$KERNEL_DIR" && sh "$BBG_DIR/setup.sh")
 
 # ==========================================
 # Toolchain Setup
@@ -552,7 +561,8 @@ fi
 # Kernel Config
 # ==========================================
 mkdir -p "$OUT_DIR"
-make O="$OUT_DIR" CC=clang LLVM=1 LLVM_IAS=1 KCFLAGS="$KERNEL_KCFLAGS" LDFLAGS="$KERNEL_LDFLAGS" konoha_defconfig || exit 1
+echo "[+] Using defconfig: $DEFCONFIG"
+make O="$OUT_DIR" CC=clang LLVM=1 LLVM_IAS=1 KCFLAGS="$KERNEL_KCFLAGS" LDFLAGS="$KERNEL_LDFLAGS" "$DEFCONFIG" || exit 1
 
 # Root config
 case "$VARIANT" in
