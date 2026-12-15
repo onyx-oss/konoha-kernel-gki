@@ -335,4 +335,3 @@ jobs:
             Commit: ${{ github.sha }}
             Ref: ${{ github.ref }}
           files: release_assets/*
-          files: release_assets/*
