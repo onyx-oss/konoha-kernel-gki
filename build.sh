@@ -1,32 +1,25 @@
 #!/bin/bash
 set -e
 
-# ==========================================
-# Cleanup Trap
-# ==========================================
-cleanup() {
-    # Revert dynamic Baseband-guard modifications to keep git tree clean
-    git checkout security/Kconfig security/Makefile security/selinux/ include/linux/sched.h 2>/dev/null || true
-    rm -f security/baseband-guard
-    # Revert NetHunter WiFi injection source patches
-    git checkout -- net/wireless/chan.c net/mac80211/cfg.c net/mac80211/tx.c 2>/dev/null || true
-}
-trap cleanup EXIT
+# Do not run git checkout from an EXIT trap. The build must never discard
+# pre-existing user/source changes. CI uses a disposable checkout instead.
 
 # ==========================================
 # Konoha Kernel Build Script
 # Usage: ./build.sh [key=value ...]
 #   hz=100|250|1000       Timer frequency (default: 250)
-#   hardened=on|off       CPU mitigations (default: off)
+#   hardened=on|off       CPU mitigations (default: on)
 #   variant=stock|root|susfs  Build variant (default: stock)
 #   root=ksu-next|sukisu|resukisu|mambosu  Root solution (default: ksu-next)
 #   kpm=on|off            KPM support (default: off, sukisu/resukisu only)
 #   kpm_superkey=STRING   KPM SuperKey (required if kpm=on)
 #   kpm_patch=on|off      Inject kpimg with kptools (default: on; resukisu defaults off)
 #   lto=thin|full|none    LTO type (default: thin)
-#   autofdo=on|off        AutoFDO (default: on)
+#   autofdo=on|off        AutoFDO (default: off; requires a matching profile)
 #   droidspaces=on|off    Droidspaces support (default: off)
 #   nethunter=on|off      Kali NetHunter support (default: off)
+#   baseband_guard=on|off Optional Baseband-guard integration (default: off)
+#   defconfig=NAME       Kernel defconfig (default: generic_le_defconfig)
 # ==========================================
 
 VERSION="1.1"
@@ -50,6 +43,8 @@ for arg in "$@"; do
         data_exploit=*) DATA_EXPLOIT="${arg#*=}" ;;
         droidspaces=*) DROIDSPACES="${arg#*=}" ;;
         nethunter=*) NETHUNTER="${arg#*=}" ;;
+        baseband_guard=*) BASEBAND_GUARD="${arg#*=}" ;;
+        defconfig=*) DEFCONFIG="${arg#*=}" ;;
         debug=*) DEBUG_MODE="${arg#*=}" ;;
         kernel_name=*) KERNEL_NAME="${arg#*=}" ;;
         spoof_uname=*) SPOOF_UNAME="${arg#*=}" ;;
@@ -59,13 +54,19 @@ done
 
 
 echo "Applying Custom Kernel Name and Spoof Uname..."
+DEFCONFIG="${DEFCONFIG:-generic_le_defconfig}"
+DEFCONFIG_FILE="$(pwd)/arch/arm64/configs/$DEFCONFIG"
+if [ ! -f "$DEFCONFIG_FILE" ]; then
+    echo "[-] Defconfig not found: $DEFCONFIG_FILE"
+    exit 1
+fi
 if [ -n "$KERNEL_NAME" ]; then
-    sed -i "s/CONFIG_LOCALVERSION=\".*\"/CONFIG_LOCALVERSION=\"$KERNEL_NAME\"/g" arch/arm64/configs/konoha_defconfig
+    sed -i "s/CONFIG_LOCALVERSION=\".*\"/CONFIG_LOCALVERSION=\"$KERNEL_NAME\"/g" "$DEFCONFIG_FILE"
 fi
 
 if [ "$SPOOF_UNAME" == "on" ]; then
     # Spoof to standard Android stock naming (remove custom localversion)
-    sed -i 's/CONFIG_LOCALVERSION=.*/CONFIG_LOCALVERSION=\"\"/g' arch/arm64/configs/konoha_defconfig
+    sed -i 's/CONFIG_LOCALVERSION=.*/CONFIG_LOCALVERSION=\"\"/g' "$DEFCONFIG_FILE"
 fi
 
 # ==========================================
@@ -74,7 +75,7 @@ fi
 if [ "$#" -gt 0 ]; then
     NON_INTERACTIVE=1
     [ -z "$HZ" ] && HZ=250
-    [ -z "$HARDENED" ] && HARDENED="off"
+    [ -z "$HARDENED" ] && HARDENED="on"
     [ -z "$VARIANT" ] && VARIANT="stock"
     [ -z "$ROOT" ] && [ "$VARIANT" != "stock" ] && ROOT="ksu-next"
     [ -z "$KPM" ] && KPM="off"
@@ -82,6 +83,7 @@ if [ "$#" -gt 0 ]; then
     [ -z "$BYPASSCHARGING" ] && BYPASSCHARGING="off"
     [ -z "$DROIDSPACES" ] && DROIDSPACES="off"
     [ -z "$NETHUNTER" ] && NETHUNTER="off"
+    [ -z "$BASEBAND_GUARD" ] && BASEBAND_GUARD="off"
     [ -z "$DEBUG_MODE" ] && DEBUG_MODE="off"
 else
     NON_INTERACTIVE=0
@@ -119,10 +121,10 @@ if [ -z "$HARDENED" ]; then
     echo "=========================================="
     echo "         Hardened Security Mode           "
     echo "=========================================="
-    echo " 1) OFF (default - better performance)"
-    echo " 2) ON  (CPU mitigations enabled)"
-    read -p "Enter choice [1-2] (default 1): " _c
-    [ "${_c:-1}" == "2" ] && HARDENED="on" || HARDENED="off"
+    echo " 1) OFF (not recommended)"
+    echo " 2) ON  (CPU mitigations enabled; default)"
+    read -p "Enter choice [1-2] (default 2): " _c
+    [ "${_c:-2}" == "1" ] && HARDENED="off" || HARDENED="on"
 fi
 
 # 3. Build Variant
@@ -248,13 +250,22 @@ if [ -z "$DEBUG_MODE" ]; then
     [ "${_c:-1}" == "2" ] && DEBUG_MODE="on" || DEBUG_MODE="off"
 fi
 
-# Set defaults for performance mods (all ON by default)
-[ -z "$HTSR" ] && HTSR="on"
-[ -z "$WIFI_EXPLOIT" ] && WIFI_EXPLOIT="on"
-[ -z "$KGSL_EXPLOIT" ] && KGSL_EXPLOIT="on"
-[ -z "$DATA_EXPLOIT" ] && DATA_EXPLOIT="on"
-[ -z "$AUTOFDO" ] && AUTOFDO="on"
+# Security-first defaults: optional exploit/performance patches stay disabled.
+[ -z "$HTSR" ] && HTSR="off"
+[ -z "$WIFI_EXPLOIT" ] && WIFI_EXPLOIT="off"
+[ -z "$KGSL_EXPLOIT" ] && KGSL_EXPLOIT="off"
+[ -z "$DATA_EXPLOIT" ] && DATA_EXPLOIT="off"
+[ -z "$AUTOFDO" ] && AUTOFDO="off"
+[ -z "$BASEBAND_GUARD" ] && BASEBAND_GUARD="off"
 
+# Reject invalid boolean inputs instead of silently falling back.
+for setting in HARDENED KPM BYPASSCHARGING DROIDSPACES NETHUNTER BASEBAND_GUARD HTSR WIFI_EXPLOIT KGSL_EXPLOIT DATA_EXPLOIT AUTOFDO DEBUG_MODE SPOOF_UNAME; do
+    value="${!setting}"
+    if [ -n "$value" ] && [ "$value" != "on" ] && [ "$value" != "off" ]; then
+        echo "[-] Invalid value for ${setting}: ${value} (expected on/off)"
+        exit 2
+    fi
+done
 
 # ==========================================
 # Resolve Root Solution
@@ -401,6 +412,7 @@ echo " KGSL Exploit: ${KGSL_EXPLOIT^^}"
 echo " Data Exploit: ${DATA_EXPLOIT^^}"
 echo " Debug Mode:   ${DEBUG_MODE^^}"
 echo " NetHunter: ${NETHUNTER^^}"
+echo " Baseband-guard: ${BASEBAND_GUARD^^}"
 [ "$VARIANT" != "stock" ] && echo " Variant:   ${VARIANT} ($REPO_NAME)" || echo " Variant:   stock"
 echo " LTO:       ${LTO_TYPE^^}"
 if [ "$VARIANT" != "stock" ]; then
@@ -472,15 +484,20 @@ if [ "$KPM" == "on" ]; then
 fi
 
 # ==========================================
-# Baseband-guard Setup
+# Optional Baseband-guard Setup
+# Disabled until compatibility with this Kera LE source is audited.
 # ==========================================
-BBG_DIR="$KERNEL_DIR/Baseband-guard"
-if [ ! -d "$BBG_DIR" ]; then
-    echo "[+] Cloning Baseband-guard..."
-    git clone https://github.com/vc-teahouse/Baseband-guard.git "$BBG_DIR"
+if [ "$BASEBAND_GUARD" == "on" ]; then
+    BBG_DIR="$KERNEL_DIR/Baseband-guard"
+    if [ ! -d "$BBG_DIR" ]; then
+        echo "[+] Cloning Baseband-guard..."
+        git clone https://github.com/vc-teahouse/Baseband-guard.git "$BBG_DIR"
+    fi
+    echo "[+] Running Baseband-guard setup (experimental)..."
+    (cd "$KERNEL_DIR" && sh "$BBG_DIR/setup.sh")
+else
+    echo "[+] Baseband-guard skipped (default: off)."
 fi
-echo "[+] Running Baseband-guard setup..."
-(cd "$KERNEL_DIR" && sh "$BBG_DIR/setup.sh")
 
 # ==========================================
 # Toolchain Setup
@@ -505,64 +522,15 @@ check_clang() {
 
 export ARCH=arm64 SUBARCH=arm64
 
-# Clang optimization
+# Conservative compiler tuning. Keep security-sensitive code-generation
+# defaults from the kernel build system; do not disable stack protectors,
+# PAC/BTI, SLS, or null-pointer checks.
 EXTREME_CLANG_FLAGS=(
     -O2
     -mcpu=cortex-x4
     -mtune=cortex-x4
-    # -fsplit-machine-functions (causes ld.lld orphaned section errors 'text.split.*')
-    -mno-fmv
-    -mno-outline-atomics
-    -Wno-all
-    
-    # inline thresholds
-    # -mllvm -inline-threshold=200
-    # -mllvm -unroll-threshold=75
-    # -falign-loops=32
-    # -funroll-loops
-    # -finline-functions
-    -fomit-frame-pointer
-    # functions & vectors
-    # -ffunction-sections (causes ld.lld orphaned section errors in vmlinux)
-    -fslp-vectorize
-    -fdelete-null-pointer-checks
-    -moutline 
-    # =================================================================
-    # RAW PERFORMANCE FLAGS — DO NOT REMOVE!
-    # These intentionally disable security overhead for maximum speed:
-    #   -fno-stack-protector    : skip canary checks (~2-5% syscall speedup)
-    #   -mbranch-protection=none: skip PAC sign/auth (~1-3% branch overhead)
-    #   -mharden-sls=none      : skip SLS barrier instructions
-    # =================================================================
-    -mharden-sls=none
-    -mbranch-protection=none
-    -fno-semantic-interposition
-    -fno-stack-protector
-    -fno-math-errno
-    -fno-trapping-math
-    -fno-signed-zeros
-    -fassociative-math
-    -freciprocal-math
-    
-
-    # polly flags
-    # -Xclang -load -Xclang LLVMPolly.so
-    # -mllvm -polly
-    # -mllvm -polly-ast-use-context
-    # -mllvm -polly-vectorizer=stripmine
-    # -mllvm -polly-invariant-load-hoisting
-    # -mllvm -polly-enable-simplify
-    # -mllvm -polly-reschedule
-    # -mllvm -polly-postopts
-    # -mllvm -polly-tiling
-    # -mllvm -polly-2nd-level-tiling
-    # -mllvm -polly-register-tiling
-    # -mllvm -polly-pattern-matching-based-opts
-    # -mllvm -polly-matmul-opt
-    # -mllvm -polly-tc-opt
-    # -mllvm -polly-process-unprofitable
 )
-KERNEL_KCFLAGS="-w ${EXTREME_CLANG_FLAGS[*]}"
+KERNEL_KCFLAGS="${EXTREME_CLANG_FLAGS[*]}"
 
 if [ "$BYPASSCHARGING" == "on" ]; then
     KERNEL_KCFLAGS="$KERNEL_KCFLAGS -DCONFIG_MCA_BYPASS=1"
@@ -580,12 +548,9 @@ if [ "$DATA_EXPLOIT" == "on" ]; then
     KERNEL_KCFLAGS="$KERNEL_KCFLAGS -DCONFIG_DATA_EXPLOIT=1"
 fi
 
-if [ "$DEBUG_MODE" == "off" ]; then
-    KERNEL_KCFLAGS="$KERNEL_KCFLAGS -fmerge-all-constants"
-    KERNEL_LDFLAGS="--icf=all"
-else
-    KERNEL_LDFLAGS=""
-fi
+# Keep the kernel toolchain's normal optimization and linker semantics.
+# Avoid global constant merging and identical-code folding in this device build.
+KERNEL_LDFLAGS=""
 
 if ! check_clang; then
     echo "[-] No Clang toolchain found!"
@@ -596,7 +561,8 @@ fi
 # Kernel Config
 # ==========================================
 mkdir -p "$OUT_DIR"
-make O="$OUT_DIR" CC=clang LLVM=1 LLVM_IAS=1 KCFLAGS="$KERNEL_KCFLAGS" LDFLAGS="$KERNEL_LDFLAGS" konoha_defconfig || exit 1
+echo "[+] Using defconfig: $DEFCONFIG"
+make O="$OUT_DIR" CC=clang LLVM=1 LLVM_IAS=1 KCFLAGS="$KERNEL_KCFLAGS" LDFLAGS="$KERNEL_LDFLAGS" "$DEFCONFIG" || exit 1
 
 # Root config
 case "$VARIANT" in
@@ -631,7 +597,9 @@ case "$HZ" in
 esac
 
 # Hardened config
-if [ "$HARDENED" == "off" ]; then
+if [ "$HARDENED" == "on" ]; then
+    scripts/config --file "$OUT_DIR/.config" -e CONFIG_CPU_MITIGATIONS -e CONFIG_MITIGATE_SPECTRE_BRANCH_HISTORY
+else
     scripts/config --file "$OUT_DIR/.config" -d CONFIG_CPU_MITIGATIONS -d CONFIG_MITIGATE_SPECTRE_BRANCH_HISTORY
 fi
 
@@ -642,6 +610,16 @@ case "$LTO_TYPE" in
     *)    scripts/config --file "$OUT_DIR/.config" -d CONFIG_LTO_NONE -d CONFIG_LTO_CLANG_FULL -e CONFIG_LTO_CLANG -e CONFIG_LTO_CLANG_THIN ;;
 esac
 
+# Request BBR as the default TCP congestion control and enable FQ qdiscs.
+# Verify BBR_VERSION and the final .config in CI before installing the kernel.
+scripts/config --file "$OUT_DIR/.config" \
+    -e CONFIG_TCP_CONG_ADVANCED \
+    -e CONFIG_TCP_CONG_BBR \
+    -e CONFIG_DEFAULT_BBR \
+    -e CONFIG_NET_SCH_FQ \
+    -e CONFIG_NET_SCH_FQ_CODEL \
+    --set-str CONFIG_DEFAULT_TCP_CONG "bbr"
+
 # AutoFDO
 AFDO_PROFILE=""
 if [ "$AUTOFDO" == "on" ]; then
@@ -650,57 +628,9 @@ if [ "$AUTOFDO" == "on" ]; then
     [ ! -f "$AFDO_PROFILE" ] && { echo "[-] AutoFDO profile not found!"; exit 1; }
 fi
 
-# Reduce debug overhead for production kernel
-# NOTE: Each config was verified against android/abi_gki_aarch64_qcom.
-# CONFIG_SCHED_DEBUG and CONFIG_SLUB_DEBUG are NOT disabled — they export
-# ABI symbols (sched_feat_keys, get_each_object_track, get_slabinfo).
-# CONFIG_KASAN cannot be compiled out — vendor modules depend on
-# kasan_flag_enabled. We disable it at runtime via kasan=off cmdline.
-echo "=========================================="
-echo "[+] Applying debug reduction configs..."
-echo "=========================================="
-DEBUG_REDUCTION_ARGS=(
-    -e CONFIG_DEBUG_INFO_REDUCED
-    -d CONFIG_DEBUG_MISC
-    -d CONFIG_BT_DEBUGFS
-    -d CONFIG_DEBUG_MEMORY_INIT
-    -d CONFIG_PROFILING
-    -d CONFIG_PRINTK_CALLER
-    -d CONFIG_RCU_TRACE
-    -d CONFIG_CMA_DEBUGFS
-    -d CONFIG_UBSAN -d CONFIG_UBSAN_BOUNDS -d CONFIG_UBSAN_ARRAY_BOUNDS -d CONFIG_UBSAN_LOCAL_BOUNDS -d CONFIG_UBSAN_SANITIZE_ALL -d CONFIG_UBSAN_TRAP
-
-    # === RE-VERIFIED SAFE COMPILE-TIME DISABLES (readelf + modinfo traced) ===
-    -d CONFIG_CLEANCACHE           # 0 DLKMs import, no namespace deps
-    -d CONFIG_PRINTK_TIME          # bool default only, no symbol exported
-    # ⛔ -d CONFIG_ANDROID_DEBUG_SYMBOLS  # msm_sysstats.ko imports MINIDUMP ns!
-    # ⛔ -d CONFIG_ANDROID_DEBUG_KINFO    # ANDROID_GKI_struct_kernel_all_info exported
-)
-scripts/config --file "$OUT_DIR/.config" "${DEBUG_REDUCTION_ARGS[@]}"
-
-# KASAN runtime disable (can't compile out — ABI symbol kasan_flag_enabled)
-# Also override bootloader's panic_on_rcu_stall — SUSFS hooks can trigger
-# scheduling-while-atomic BUGs that cascade into false RCU stalls.
-CURRENT_CMDLINE=$(grep '^CONFIG_CMDLINE=' "$OUT_DIR/.config" | sed 's/^CONFIG_CMDLINE="//' | sed 's/"$//')
-CMDLINE_APPEND=""
-echo "$CURRENT_CMDLINE" | grep -q "kasan=off" || CMDLINE_APPEND="$CMDLINE_APPEND kasan=off"
-echo "$CURRENT_CMDLINE" | grep -q "panic_on_rcu_stall" || CMDLINE_APPEND="$CMDLINE_APPEND kernel.panic_on_rcu_stall=0"
-
-# === RUNTIME PERF PARAMS (zero-risk — code stays compiled, just disabled at boot) ===
-# These achieve the same effect as compile-time config disables but without
-# any struct layout changes, KABI breaks, or Kconfig cascades.
-echo "$CURRENT_CMDLINE" | grep -q "init_on_alloc=" || CMDLINE_APPEND="$CMDLINE_APPEND init_on_alloc=0"
-echo "$CURRENT_CMDLINE" | grep -q "page_alloc.shuffle=" || CMDLINE_APPEND="$CMDLINE_APPEND page_alloc.shuffle=0"
-echo "$CURRENT_CMDLINE" | grep -q "randomize_kstack_offset=" || CMDLINE_APPEND="$CMDLINE_APPEND randomize_kstack_offset=0"
-echo "$CURRENT_CMDLINE" | grep -q "loglevel=" || CMDLINE_APPEND="$CMDLINE_APPEND loglevel=0"
-# ⛔ audit=0 — BREAKS SELinux enforcing → bootloop
-# ⛔ nosoftlockup — risky on Qualcomm SoC, vendor drivers may expect watchdog
-
-if [ "$DEBUG_MODE" == "on" ]; then
-    echo "$CURRENT_CMDLINE" | grep -q "nokaslr" || CMDLINE_APPEND="$CMDLINE_APPEND nokaslr"
-fi
-[ -n "$CMDLINE_APPEND" ] && \
-    scripts/config --file "$OUT_DIR/.config" --set-str CONFIG_CMDLINE "$CURRENT_CMDLINE$CMDLINE_APPEND"
+# Preserve upstream debug, sanitizer, KASAN, Bluetooth debugfs, and allocator
+# initialization settings for this first device-specific build. Do not append
+# boot arguments that disable those protections or randomization.
 
 # Setup Droidspaces Support
 if [ "$DROIDSPACES" == "on" ]; then
@@ -712,8 +642,29 @@ if [ "$NETHUNTER" == "on" ]; then
     ./nethunter_patch.sh "$OUT_DIR"
 fi
 
+# Apply SUSFS uname spoof only when explicitly requested.
+if [ "$VARIANT" == "susfs" ]; then
+    if [ "$SPOOF_UNAME" == "on" ]; then
+        scripts/config --file "$OUT_DIR/.config" -e CONFIG_KSU_SUSFS_SPOOF_UNAME
+    elif [ "$SPOOF_UNAME" == "off" ]; then
+        scripts/config --file "$OUT_DIR/.config" -d CONFIG_KSU_SUSFS_SPOOF_UNAME
+    fi
+fi
+
 # Single olddefconfig to finalize all changes
 make O="$OUT_DIR" CC=clang LLVM=1 LLVM_IAS=1 olddefconfig || exit 1
+
+# Fail closed if Kconfig does not retain the requested BBR/FQ configuration.
+for required in CONFIG_TCP_CONG_ADVANCED CONFIG_TCP_CONG_BBR CONFIG_DEFAULT_BBR CONFIG_NET_SCH_FQ; do
+    if ! grep -qx "${required}=y" "$OUT_DIR/.config"; then
+        echo "[-] Required networking option ${required}=y is missing after olddefconfig."
+        exit 1
+    fi
+done
+if ! grep -Eq '^CONFIG_DEFAULT_TCP_CONG="bbr"$' "$OUT_DIR/.config"; then
+    echo '[-] Default TCP congestion control is not BBR after olddefconfig.'
+    exit 1
+fi
 
 # ==========================================
 # Build
@@ -773,7 +724,8 @@ fi
 # ==========================================
 # Package
 # ==========================================
-find "$KERNEL_DIR" -maxdepth 1 -type f -name "Kono-Ha-*.zip" -exec rm -v {} \;
+OUTPUT_PREFIX="${KERNEL_NAME:-Kono-Ha}"
+find "$KERNEL_DIR" -maxdepth 1 -type f -name "${OUTPUT_PREFIX}-*.zip" -exec rm -v {} \;
 rm -rf "$KERNEL_DIR/Kono-Ha-Release"
 
 TIME=$(date "+%Y%m%d-%H%M%S")
@@ -788,18 +740,6 @@ for img in Image.gz-dtb Image.gz Image; do
     [ -f "$ZIMAGE_DIR/$img" ] && { cp -v "$ZIMAGE_DIR/$img" "$TEMP_DIR/"; break; }
 done
 
-
-echo "Applying Custom Kernel Name and Spoof Uname..."
-if [ -n "$KERNEL_NAME" ]; then
-    sed -i "s/CONFIG_LOCALVERSION=".*"/CONFIG_LOCALVERSION="$KERNEL_NAME"/g" arch/arm64/configs/konoha_defconfig
-fi
-
-if [ "$SPOOF_UNAME" == "on" ]; then
-    # Ensure SUSFS spoof is enabled
-    sed -i "s/# CONFIG_KSU_SUSFS_SPOOF_UNAME is not set/CONFIG_KSU_SUSFS_SPOOF_UNAME=y/g" arch/arm64/configs/konoha_defconfig
-elif [ "$SPOOF_UNAME" == "off" ]; then
-    sed -i "s/CONFIG_KSU_SUSFS_SPOOF_UNAME=y/# CONFIG_KSU_SUSFS_SPOOF_UNAME is not set/g" arch/arm64/configs/konoha_defconfig
-fi
 
 # Build filename
 ZIP_SUFFIX=""
@@ -824,7 +764,7 @@ fi
 HZ_LABEL=""
 case "$HZ" in 100) HZ_LABEL="-powersave" ;; 500) HZ_LABEL="-performance" ;; 1000) HZ_LABEL="-ultra-performance" ;; *) HZ_LABEL="-balance" ;; esac
 
-ZIP_NAME="Kono-Ha-${VERSION}${ZIP_SUFFIX}${HZ_LABEL}-$TIME.zip"
+ZIP_NAME="${OUTPUT_PREFIX}-${VERSION}${ZIP_SUFFIX}${HZ_LABEL}-$TIME.zip"
 cd "$TEMP_DIR" && zip -r9 "../$ZIP_NAME" * -x .git README.md *placeholder > /dev/null && cd ..
 rm -rf "$TEMP_DIR"
 

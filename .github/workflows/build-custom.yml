@@ -15,7 +15,7 @@ on:
         options:
           - "off"
           - "on"
-        default: "on"
+        default: "off"
       hz:
         description: 'Refresh Rate (HZ)'
         required: true
@@ -49,7 +49,7 @@ on:
           - mambosu
           - apatch
           - folkpatch
-        default: resukisu
+        default: ksu-next
       kpm:
         description: 'Kernel Patch Module (KPM)'
         required: true
@@ -65,7 +65,7 @@ on:
         options:
           - 'off'
           - 'on'
-        default: 'off'
+        default: 'on'
       bypasscharging:
         description: "Bypass Charging (MCA Override)"
         required: true
@@ -73,7 +73,7 @@ on:
         options:
           - "off"
           - "on"
-        default: "on"
+        default: "off"
       droidspaces:
         description: "Droidspaces Support"
         required: true
@@ -81,7 +81,7 @@ on:
         options:
           - "off"
           - "on"
-        default: "off"
+        default: "on"
       htsr:
         description: "HTSR 240Hz Touch Sampling"
         required: true
@@ -89,7 +89,7 @@ on:
         options:
           - "off"
           - "on"
-        default: "on"
+        default: "off"
       wifi_exploit:
         description: "WiFi Performance Exploits (WLM, Coex, BBR)"
         required: true
@@ -97,7 +97,7 @@ on:
         options:
           - "off"
           - "on"
-        default: "on"
+        default: "off"
       kgsl_exploit:
         description: "KGSL GPU Bypass (LM_LIMIT, DCVS)"
         required: true
@@ -105,7 +105,7 @@ on:
         options:
           - "off"
           - "on"
-        default: "on"
+        default: "off"
       data_exploit:
         description: "Mobile Data Exploits (DFC, Powersave)"
         required: true
@@ -113,7 +113,7 @@ on:
         options:
           - "off"
           - "on"
-        default: "on"
+        default: "off"
       debug:
         description: "Debug Mode (nokaslr, no optimizations)"
         required: true
@@ -122,7 +122,14 @@ on:
           - "off"
           - "on"
         default: "off"
-
+      nethunter:
+        description: "Kali NetHunter Kernel Support"
+        required: true
+        type: choice
+        options:
+          - "off"
+          - "on"
+        default: "off"
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
@@ -148,6 +155,7 @@ jobs:
           INPUT_KGSL: ${{ inputs.kgsl_exploit }}
           INPUT_DATA: ${{ inputs.data_exploit }}
           INPUT_DEBUG: ${{ inputs.debug }}
+          INPUT_NETHUNTER: ${{ inputs.nethunter }}
           INPUT_KERNEL_NAME: ${{ inputs.kernel_name }}
           INPUT_SPOOF_UNAME: ${{ inputs.spoof_uname }}
         run: |
@@ -181,6 +189,7 @@ jobs:
           if [ "$INPUT_KGSL" == "off" ]; then BUILD_NAME="${BUILD_NAME}-nokgsl"; fi
           if [ "$INPUT_DATA" == "off" ]; then BUILD_NAME="${BUILD_NAME}-nodata"; fi
           if [ "$INPUT_DEBUG" == "on" ]; then BUILD_NAME="${BUILD_NAME}-debug"; fi
+          if [ "$INPUT_NETHUNTER" == "on" ]; then BUILD_NAME="${BUILD_NAME}-nethunter"; fi
           
           echo "BUILD_NAME=$BUILD_NAME" >> $GITHUB_ENV
           
@@ -231,6 +240,7 @@ jobs:
           INPUT_BYPASS: ${{ inputs.bypasscharging }}
           INPUT_DROIDSPACES: ${{ inputs.droidspaces }}
           INPUT_DEBUG: ${{ inputs.debug }}
+          INPUT_NETHUNTER: ${{ inputs.nethunter }}
           INPUT_KERNEL_NAME: ${{ inputs.kernel_name }}
           INPUT_SPOOF_UNAME: ${{ inputs.spoof_uname }}
         run: |
@@ -267,6 +277,7 @@ jobs:
             kgsl_exploit="$INPUT_KGSL" \
             data_exploit="$INPUT_DATA" \
             debug="$INPUT_DEBUG" \
+            nethunter="$INPUT_NETHUNTER" \
             kernel_name="$INPUT_KERNEL_NAME" \
             spoof_uname="$INPUT_SPOOF_UNAME" \
             lto="$LTO_VAL"
@@ -319,6 +330,7 @@ jobs:
             | KGSL GPU Bypass | **${{ inputs.kgsl_exploit }}** |
             | Data Exploits | **${{ inputs.data_exploit }}** |
             | Debug Mode | **${{ inputs.debug }}** |
+            | Kali NetHunter | **${{ inputs.nethunter }}** |
             
             Commit: ${{ github.sha }}
             Ref: ${{ github.ref }}
