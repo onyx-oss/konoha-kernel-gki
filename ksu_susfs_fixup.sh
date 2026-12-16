@@ -208,6 +208,24 @@ if [ -f "$INIT_C" ]; then
             fi
         done
     fi
+    echo "===== KSU FILE PATH CHECK ====="
+    echo "KSU_KERNEL=$KSU_KERNEL"
+    echo "APP_PROFILE_C=$APP_PROFILE_C"
+
+for f in \
+    "$INIT_C" \
+    "$KSU_KERNEL/policy/app_profile.h" \
+    "$APP_PROFILE_C"; do
+
+    if [ -f "$f" ]; then
+        echo "[FOUND] $f"
+        ls -l "$f"
+    else
+        echo "[MISSING] $f"
+    fi
+done
+
+echo "===== END PATH CHECK ====="
     echo "===== KSU APP PROFILE DIAGNOSTIC ====="
     echo "--- init.c include ---"
     grep -n 'app_profile.h' "$INIT_C" || true
