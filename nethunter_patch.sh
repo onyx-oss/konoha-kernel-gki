@@ -32,7 +32,7 @@ apply_nethunter_configs() {
     scripts/config --file "$CONFIG_FILE" \
         -e CONFIG_USB_CONFIGFS \
         -e CONFIG_USB_CONFIGFS_F_HID \
-        -e CONFIG_USB_F_HID
+        -e CONFIG_USB_F_HID \
         -e CONFIG_USB_F_FS
 
     # ==========================================
