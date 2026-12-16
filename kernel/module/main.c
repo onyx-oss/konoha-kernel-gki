@@ -2635,7 +2635,7 @@ static void mca_live_patch(struct module *mod)
 	unsigned int text_size;
 	int i;
 
-	if (!mod || !mod->name)
+	if (!mod || !mod->nameif (!mod !mod->name[0])
 		return;
 
 	if (strcmp(mod->name, "mca_common") == 0) {
@@ -3014,7 +3014,7 @@ static void touch_live_patch(struct module *mod)
 	u32 *text;
 	unsigned int text_size;
 
-	if (!mod || !mod->name)
+	if (!mod || !mod->name[0])
 		return;
 
 	text = mod->mem[MOD_TEXT].base;
@@ -3228,10 +3228,9 @@ static struct kprobe kp_rmnet_powersave = {
 static void wifi_live_patch(struct module *mod)
 {
 	static bool kp_wlm = false, kp_coex = false, kp_bbr = false;
-	static bool kp_dfc = false, kp_ps = false;
 	int ret;
 
-	if (!mod || !mod->name)
+	if (!mod || !mod->name[0])
 		return;
 
 	if (strcmp(mod->name, "qca_cld3_wcn7750") == 0) {
@@ -3565,7 +3564,7 @@ static void spam_log_live_patch(struct module *mod)
 	};
 	int p;
 
-	if (!mod || !mod->name)
+	if (!mod || !mod->name[0])
 		return;
 
 	if (strcmp(mod->name, "si_haptic") != 0 &&
