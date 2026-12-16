@@ -576,13 +576,13 @@ make O="$OUT_DIR" CC=clang LLVM=1 LLVM_IAS=1 KCFLAGS="$KERNEL_KCFLAGS" LDFLAGS="
 case "$VARIANT" in
     stock) scripts/config --file "$OUT_DIR/.config" -d CONFIG_KSU -d CONFIG_KSU_SUSFS -d CONFIG_KPM ;;
     root)  scripts/config --file "$OUT_DIR/.config" -e CONFIG_KSU -d CONFIG_KSU_SUSFS ;;
-    susfs) 
-        scripts/config --file "$OUT_DIR/.config" -e CONFIG_KSU_SUSFS -e CONFIG_KSU_SUSFS_SUS_MAP
-        if [ "$VARIANT" != "stock" ]; then
-            scripts/config --file "$OUT_DIR/.config" -e CONFIG_KSU
-        else
-            scripts/config --file "$OUT_DIR/.config" -d CONFIG_KSU
-        fi
+        susfs)
+        scripts/config --file "$OUT_DIR/.config" \
+            -e CONFIG_KSU \
+            -e CONFIG_KSU_SUSFS \
+            -e CONFIG_KSU_SUSFS_SUS_MAP \
+            -d CONFIG_KSU_TRACEPOINT_HOOK \
+            -d CONFIG_KSU_MANUAL_HOOK
         ;;
 esac
 
