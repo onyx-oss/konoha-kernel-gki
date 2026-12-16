@@ -387,7 +387,7 @@ else
     fi
 
     # Verify KernelSU-Next source before symlinking
-if [ "$ROOT" = "ksu" ]; then
+if [ "$REPO_NAME" = "KernelSU-Next" ]; then
     if [ ! -d "$MODULES_DIR/$REPO_NAME/kernel" ]; then
         echo "[-] KernelSU-Next kernel source not found!"
         exit 1
