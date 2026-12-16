@@ -189,6 +189,26 @@ if [ -f "$INIT_C" ]; then
     if ! grep -q "susfs_init()" "$INIT_C" 2>/dev/null; then
         sed -i '/ksu_file_wrapper_init/a\\n\tsusfs_init();' "$INIT_C" 2>/dev/null || true
     fi
+    
+    # Restore KernelSU-Next headers removed by SUSFS patch
+    if [ "$MANAGER" = "ksu-next" ]; then
+        for header in \
+            "policy/app_profile.h" \
+            "hook/syscall_event_bridge.h" \
+            "hook/syscall_hook_manager.h" \
+            "hook/lsm_hook.h" \
+            "hook/syscall_hook.h" \
+            "runtime/ksud.h" \
+            "runtime/ksud_boot.h" \
+            "feature/adb_root.h"; do
+
+            if ! grep -Fq "#include \"$header\"" "$INIT_C"; then
+                sed -i "/#include <linux\/susfs.h>/a #include \"$header\"" "$INIT_C"
+                echo "[SUSFS-Fixup] init.c: Restored $header"
+            fi
+        done
+    fi
+    
     echo "[SUSFS-Fixup] init.c: OK"
 fi
 
