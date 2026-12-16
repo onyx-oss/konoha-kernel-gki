@@ -208,7 +208,16 @@ if [ -f "$INIT_C" ]; then
             fi
         done
     fi
-    
+    echo "===== KSU APP PROFILE DIAGNOSTIC ====="
+    echo "--- init.c include ---"
+    grep -n 'app_profile.h' "$INIT_C" || true
+
+    echo "--- app_profile.h declaration ---"
+    grep -n 'ksu_app_profile_init' "$KSU_KERNEL/policy/app_profile.h" || true
+
+    echo "--- app_profile.c implementation ---"
+    grep -n 'ksu_app_profile_init' "$APP_PROFILE_C" || true
+    echo "===== END DIAGNOSTIC ====="
     echo "[SUSFS-Fixup] init.c: OK"
 fi
 
