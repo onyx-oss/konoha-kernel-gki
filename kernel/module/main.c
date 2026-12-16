@@ -2635,7 +2635,7 @@ static void mca_live_patch(struct module *mod)
 	unsigned int text_size;
 	int i;
 
-	if (!mod || !mod->nameif (!mod !mod->name[0])
+	if (!mod || !mod->name[0])
 		return;
 
 	if (strcmp(mod->name, "mca_common") == 0) {
