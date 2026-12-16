@@ -3226,11 +3226,13 @@ static struct kprobe __maybe_unused kp_rmnet_powersave = {
  * Each registration is wrapped in error checking with dmesg logging.
  * ======================================================================== */
 static void __maybe_unused wifi_live_patch(struct module *mod)
-	static bool kp_wlm = false, kp_coex = false, kp_bbr = false;
-	int ret;
+{
+    static bool kp_wlm = false, kp_coex = false, kp_bbr = false;
+    int ret;
 
-	if (!mod || !mod->name[0])
-		return;
+    if (!mod || !mod->name[0])
+        return;
+
 
 	if (strcmp(mod->name, "qca_cld3_wcn7750") == 0) {
 		if (!kp_wlm) {
