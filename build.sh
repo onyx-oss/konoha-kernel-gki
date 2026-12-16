@@ -647,6 +647,13 @@ fi
 
 # Setup NetHunter Support
 if [ "$NETHUNTER" == "on" ]; then
+    WIFI_BACKUP_DIR="$KERNEL_DIR/.nethunter_wifi_backup"
+    mkdir -p "$WIFI_BACKUP_DIR"
+
+    cp "$KERNEL_DIR/net/wireless/chan.c" "$WIFI_BACKUP_DIR/"
+    cp "$KERNEL_DIR/net/mac80211/cfg.c" "$WIFI_BACKUP_DIR/"
+    cp "$KERNEL_DIR/net/mac80211/tx.c" "$WIFI_BACKUP_DIR/"
+
     ./nethunter_patch.sh "$OUT_DIR"
 fi
 
