@@ -157,7 +157,7 @@ apply_nethunter_source_patches() {
     echo "=========================================="
     echo "[+] NetHunter: Applying WiFi injection source patches..."
     echo "=========================================="
-    echo "[!] These patches will be reverted after build by git checkout."
+    echo "[!] Original WiFi source files will be restored by build.sh EXIT trap."
 
     # ==========================================
     # 1. net/wireless/chan.c
