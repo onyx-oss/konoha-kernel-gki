@@ -33,6 +33,7 @@ apply_nethunter_configs() {
         -e CONFIG_USB_CONFIGFS \
         -e CONFIG_USB_CONFIGFS_F_HID \
         -e CONFIG_USB_F_HID
+        -e CONFIG_USB_F_FS
 
     # ==========================================
     # 2. USB Networking (RNDIS, CDC, EEM)
