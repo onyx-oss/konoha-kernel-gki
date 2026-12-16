@@ -654,6 +654,18 @@ if [ "$NETHUNTER" == "on" ]; then
     cp "$KERNEL_DIR/net/mac80211/cfg.c" "$WIFI_BACKUP_DIR/"
     cp "$KERNEL_DIR/net/mac80211/tx.c" "$WIFI_BACKUP_DIR/"
 
+    restore_nethunter_wifi_sources() {
+        if [ -d "$WIFI_BACKUP_DIR" ]; then
+            cp "$WIFI_BACKUP_DIR/chan.c" "$KERNEL_DIR/net/wireless/chan.c"
+            cp "$WIFI_BACKUP_DIR/cfg.c" "$KERNEL_DIR/net/mac80211/cfg.c"
+            cp "$WIFI_BACKUP_DIR/tx.c" "$KERNEL_DIR/net/mac80211/tx.c"
+            rm -rf "$WIFI_BACKUP_DIR"
+            echo "[+] NetHunter WiFi source files restored."
+        fi
+    }
+
+    trap restore_nethunter_wifi_sources EXIT
+
     ./nethunter_patch.sh "$OUT_DIR"
 fi
 
