@@ -3007,7 +3007,7 @@ static struct kprobe kp_nvt_set_extend_custom_cmd = {
 	.pre_handler = pre_nvt_set_extend_custom_cmd,
 };
 
-static void touch_live_patch(struct module *mod)
+static void __maybe_unused touch_live_patch(struct module *mod)
 {
 	static bool touch_kp_1 = false, touch_kp_2 = false;
 	int i;
@@ -3192,7 +3192,7 @@ static void post_dfc_ignore_grant(struct kprobe *p, struct pt_regs *regs,
 		regs->regs[0] = 1; /* Always ignore grants = no speed cap */
 }
 
-static struct kprobe kp_dfc_ignore_grant = {
+static struct kprobe __maybe_unused kp_dfc_ignore_grant = {
 	.symbol_name = "qmi_rmnet_ignore_grant",
 	.pre_handler = pre_dfc_ignore_grant,
 	.post_handler = post_dfc_ignore_grant,
@@ -3214,7 +3214,7 @@ static int pre_rmnet_powersave(struct kprobe *p, struct pt_regs *regs)
 	return 0;
 }
 
-static struct kprobe kp_rmnet_powersave = {
+static struct kprobe __maybe_unused kp_rmnet_powersave = {
 	.symbol_name = "qmi_rmnet_set_powersave_mode",
 	.pre_handler = pre_rmnet_powersave,
 };
@@ -3225,8 +3225,7 @@ static struct kprobe kp_rmnet_powersave = {
  * Registers kprobes only for proven-safe argument modifications.
  * Each registration is wrapped in error checking with dmesg logging.
  * ======================================================================== */
-static void wifi_live_patch(struct module *mod)
-{
+static void __maybe_unused wifi_live_patch(struct module *mod)
 	static bool kp_wlm = false, kp_coex = false, kp_bbr = false;
 	int ret;
 
