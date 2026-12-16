@@ -386,8 +386,16 @@ else
         [ -f "$KPM_COMPACT" ] && echo "[+] Patched SukiSU KPM compact include paths"
     fi
 
-    echo "[+] Symlinking $REPO_NAME to drivers/kernelsu..."
-    ln -sf "$MODULES_DIR/$REPO_NAME/kernel" "$KERNEL_DIR/drivers/kernelsu"
+    # Verify KernelSU-Next source before symlinking
+if [ "$ROOT" = "ksu" ]; then
+    if [ ! -d "$MODULES_DIR/$REPO_NAME/kernel" ]; then
+        echo "[-] KernelSU-Next kernel source not found!"
+        exit 1
+    fi
+fi
+
+echo "[+] Symlinking $REPO_NAME to drivers/kernelsu..."
+ln -sfn "$MODULES_DIR/$REPO_NAME/kernel" "$KERNEL_DIR/drivers/kernelsu"
 fi
 
 # Run SUSFS fixup if needed (after root module is symlinked/created)
