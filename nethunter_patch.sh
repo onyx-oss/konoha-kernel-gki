@@ -63,6 +63,10 @@ apply_nethunter_configs() {
     # 4. External USB WiFi Adapter Drivers
     # ==========================================
     echo "[*] External WiFi Drivers..."
+    # Enable LED framework required by RTL8XXXU
+    scripts/config --file "$CONFIG_FILE" \
+    -e CONFIG_NEW_LEDS \
+    -e CONFIG_LEDS_CLASS
 
     # Enable vendor menus (required for drivers to be visible to Kconfig)
     scripts/config --file "$CONFIG_FILE" \
