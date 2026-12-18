@@ -1,4 +1,4 @@
-name: Build Kernel CI (Custom Variant)
+name: ONYX ELITE NETHUNTER - Build CI
 
 on:
   workflow_dispatch:
@@ -7,7 +7,7 @@ on:
         description: "Custom Kernel Name (LOCALVERSION)"
         required: true
         type: string
-        default: "-Kono-Ha-Kernel"
+        default: "-Onyx-Elite-NetHunter"
       spoof_uname:
         description: "Spoof Uname (SUSFS/Stock Naming)"
         required: true
@@ -21,11 +21,8 @@ on:
         required: true
         type: choice
         options:
-          - powersave
-          - balance
           - performance
-          - ultra-performance
-        default: ultra-performance
+        default: performance
       variant:
         description: 'Build Variant'
         required: true
@@ -40,7 +37,7 @@ on:
         required: true
         type: choice
         options:
-          - none
+          - bakasu
           - ksu
           - ksu-next
           - sukisu
@@ -49,7 +46,7 @@ on:
           - mambosu
           - apatch
           - folkpatch
-        default: ksu-next
+        default: bakasu
       kpm:
         description: 'Kernel Patch Module (KPM)'
         required: true
@@ -67,7 +64,7 @@ on:
           - 'on'
         default: 'on'
       bypasscharging:
-        description: "Bypass Charging (MCA Override)"
+        description: "Bypass Charging (MCA Override - experimental)"
         required: true
         type: choice
         options:
@@ -129,7 +126,7 @@ on:
         options:
           - "off"
           - "on"
-        default: "off"
+        default: "on"
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
@@ -169,6 +166,9 @@ jobs:
           ACTUAL_ROOT="$INPUT_ROOT"
           if [ "$INPUT_VARIANT" == "stock" ]; then
             ACTUAL_ROOT="none"
+          elif [ "$INPUT_ROOT" == "none" ]; then
+            echo "ERROR: Root Method 'none' is only valid for stock builds."
+            exit 1
           fi
           echo "ACTUAL_ROOT=$ACTUAL_ROOT" >> $GITHUB_ENV
 
@@ -285,8 +285,8 @@ jobs:
       - name: Upload Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Kono-Ha-${{ env.BUILD_NAME }}
-          path: gki-clo/Kono-Ha-Release
+          name: Onyx-Elite-NetHunter-${{ env.BUILD_NAME }}
+          path: gki-clo/Onyx-Elite-NetHunter-Release
           retention-days: 7
 
   release:
@@ -311,9 +311,9 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: custom-build-${{ github.run_number }}-${{ github.sha }}
-          name: Custom Build ${{ github.sha }}
+          name: ONYX ELITE NETHUNTER - Build ${{ github.run_number }}
           body: |
-            Automated Custom Kernel Build.
+            Automated ONYX ELITE NETHUNTER kernel build for POCO F7 (onyx).
             Variant: **${{ inputs.variant }}**
             HZ: **${{ inputs.hz }}**
             Root: **${{ inputs.root }}**

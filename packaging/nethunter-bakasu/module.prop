@@ -1,0 +1,6 @@
+id=onyx_nethunter
+name=Onyx Elite NetHunter
+version=1.0.0
+versionCode=100
+author=Popeysky
+description=NetHunter kernel modules and RTL8188EUS firmware for POCO F7 Onyx.

@@ -89,6 +89,9 @@ int __weak ksu_handle_sys_reboot(int magic1, int magic2, unsigned int cmd,
        case CMD_SUSFS_ADD_OPEN_REDIRECT:
               susfs_add_open_redirect(arg);
               return 0;
+       case CMD_SUSFS_REMOVE_OPEN_REDIRECT:
+              susfs_remove_open_redirect(arg);
+              return 0;
 #endif
 #ifdef CONFIG_KSU_SUSFS_SUS_MAP
        case CMD_SUSFS_ADD_SUS_MAP:

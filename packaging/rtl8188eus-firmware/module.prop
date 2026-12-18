@@ -1,0 +1,6 @@
+id=onyx_rtl8188eus_firmware
+name=Onyx RTL8188EUS Firmware
+version=1.0.0
+versionCode=100
+author=Onyx-Elite-Nethunter
+description=RTL8188EUS firmware for the rtl8xxxu driver on POCO F7.

@@ -1,0 +1,648 @@
+===== REPOSITORY IDENTITY =====
+Branch: feature/nethunter
+Commit: 59d73f76bd1764a8114b91f6a09adfa2f6b37a37
+
+===== WORKTREE STATUS =====
+ M .github/workflows/build-custom.yml
+ M .gitignore
+ M build.sh
+ M drivers/input/misc/qcom-hv-haptics.c
+ M drivers/iommu/io-pgtable-fast.c
+ M drivers/mmc/host/sdhci-msm.c
+ M drivers/thermal/qcom/qcom-spmi-temp-alarm.c
+ M fs/Kconfig
+ M fs/Makefile
+ M fs/namei.c
+ M fs/proc/fd.c
+ M fs/proc/task_mmu.c
+ M fs/proc_namespace.c
+ M fs/readdir.c
+ M fs/stat.c
+ M fs/statfs.c
+ M fs/susfs_ksu_compat.c
+ M include/linux/sched.h
+ M include/net/ioam6.h
+ M lib/lz4/lz4hc.c
+ M nethunter_patch.sh
+ M setup_droidspaces.sh
+?? bluetooth-wcn7750-compare-01.txt
+?? firmware/
+?? include/linux/sched.h.orig
+?? packaging/
+?? patches/droidspaces-sysvipc-kabi.patch
+?? scripts/__pycache__/
+?? scripts/patch_bakasu_open_redirect_remove.py
+?? scripts/patch_bakasu_open_redirect_remove_cli.py
+?? scripts/patch_bakasu_sys_read.py
+?? scripts/patch_susfs_fuse_kstat.py
+?? scripts/patch_susfs_kstat.py
+?? scripts/patch_susfs_open_redirect_remove.py
+?? scripts/patch_susfs_open_redirect_statfs.py
+?? scripts/patch_susfs_proc_compat.py
+?? scripts/patch_susfs_srcu.py
+
+===== SOURCE FILE HASHES =====
+--- drivers/bluetooth/btqca.c ---
+5651f40db1736eb5d34252c781f47711a444a96c
+--- drivers/bluetooth/btqca.h ---
+215433fd76a106a21c8c70538e491eb79cb77879
+--- drivers/bluetooth/hci_qca.c ---
+ac737ee143614cbe14d4a40e7bee43dd9477df23
+
+Expected patch base blob prefixes:
+btqca.c   22b08ab05b829b
+btqca.h   8f3c1b1c77b3de
+hci_qca.c 7089e9b639b2aa
+
+===== HCI_QCA.C: WCN7850 AND DRIVER MATCHING =====
+1353-	/* Give the controller time to process the request */
+1354-	switch (qca_soc_type(hu)) {
+1355-	case QCA_WCN3988:
+1356-	case QCA_WCN3990:
+1357-	case QCA_WCN3991:
+1358-	case QCA_WCN3998:
+1359-	case QCA_WCN6750:
+1360-	case QCA_WCN6855:
+1361:	case QCA_WCN7850:
+1362-		usleep_range(1000, 10000);
+1363-		break;
+1364-
+1365-	default:
+1366-		msleep(300);
+1367-	}
+1368-
+1369-	return 0;
+--
+1430-			speed = hu->oper_speed;
+1431-		else if (hu->proto->oper_speed)
+1432-			speed = hu->proto->oper_speed;
+1433-	}
+1434-
+1435-	return speed;
+1436-}
+1437-
+1438:static int qca_check_speeds(struct hci_uart *hu)
+1439-{
+1440-	switch (qca_soc_type(hu)) {
+1441-	case QCA_WCN3988:
+1442-	case QCA_WCN3990:
+1443-	case QCA_WCN3991:
+1444-	case QCA_WCN3998:
+1445-	case QCA_WCN6750:
+1446-	case QCA_WCN6855:
+1447:	case QCA_WCN7850:
+1448-		if (!qca_get_speed(hu, QCA_INIT_SPEED) &&
+1449-		    !qca_get_speed(hu, QCA_OPER_SPEED))
+1450-			return -EINVAL;
+1451-		break;
+1452-
+1453-	default:
+1454-		if (!qca_get_speed(hu, QCA_INIT_SPEED) ||
+1455-		    !qca_get_speed(hu, QCA_OPER_SPEED))
+--
+1481-		 */
+1482-		switch (soc_type) {
+1483-		case QCA_WCN3988:
+1484-		case QCA_WCN3990:
+1485-		case QCA_WCN3991:
+1486-		case QCA_WCN3998:
+1487-		case QCA_WCN6750:
+1488-		case QCA_WCN6855:
+1489:		case QCA_WCN7850:
+1490-			hci_uart_set_flow_control(hu, true);
+1491-			break;
+1492-
+1493-		default:
+1494-			break;
+1495-		}
+1496-
+1497-		switch (soc_type) {
+--
+1515-error:
+1516-		switch (soc_type) {
+1517-		case QCA_WCN3988:
+1518-		case QCA_WCN3990:
+1519-		case QCA_WCN3991:
+1520-		case QCA_WCN3998:
+1521-		case QCA_WCN6750:
+1522-		case QCA_WCN6855:
+1523:		case QCA_WCN7850:
+1524-			hci_uart_set_flow_control(hu, false);
+1525-			break;
+1526-
+1527-		default:
+1528-			break;
+1529-		}
+1530-
+1531-		switch (soc_type) {
+--
+1765-		return ret;
+1766-	}
+1767-
+1768-	hci_uart_set_flow_control(hu, false);
+1769-
+1770-	return 0;
+1771-}
+1772-
+1773:static int qca_power_on(struct hci_dev *hdev)
+1774-{
+1775-	struct hci_uart *hu = hci_get_drvdata(hdev);
+1776-	enum qca_btsoc_type soc_type = qca_soc_type(hu);
+1777-	struct qca_serdev *qcadev;
+1778-	struct qca_data *qca = hu->priv;
+1779-	int ret = 0;
+1780-
+1781-	/* Non-serdev device usually is powered by external power
+--
+1786-
+1787-	switch (soc_type) {
+1788-	case QCA_WCN3988:
+1789-	case QCA_WCN3990:
+1790-	case QCA_WCN3991:
+1791-	case QCA_WCN3998:
+1792-	case QCA_WCN6750:
+1793-	case QCA_WCN6855:
+1794:	case QCA_WCN7850:
+1795-		ret = qca_regulator_init(hu);
+1796-		break;
+1797-
+1798-	default:
+1799-		qcadev = serdev_device_get_drvdata(hu->serdev);
+1800-		if (qcadev->bt_en) {
+1801-			gpiod_set_value_cansleep(qcadev->bt_en, 1);
+1802-			/* Controller needs time to bootup. */
+--
+1813-	int err;
+1814-	static const u8 param[] = { 0x26 };
+1815-
+1816-	err = __hci_cmd_send(hdev, 0xfc0c, 1, param);
+1817-	if (err < 0)
+1818-		bt_dev_err(hdev, "%s: trigger crash failed (%d)", __func__, err);
+1819-}
+1820-
+1821:static int qca_setup(struct hci_uart *hu)
+1822-{
+1823-	struct hci_dev *hdev = hu->hdev;
+1824-	struct qca_data *qca = hu->priv;
+1825-	unsigned int speed, qca_baudrate = QCA_BAUDRATE_115200;
+1826-	unsigned int retries = 0;
+1827-	enum qca_btsoc_type soc_type = qca_soc_type(hu);
+1828-	const char *firmware_name = qca_get_firmware_name(hu);
+1829-	int ret;
+1830-	struct qca_btsoc_version ver;
+1831-	struct qca_serdev *qcadev;
+1832-	const char *soc_name;
+1833-
+1834:	ret = qca_check_speeds(hu);
+1835-	if (ret)
+1836-		return ret;
+1837-
+1838-	clear_bit(QCA_ROM_FW, &qca->flags);
+1839-	/* Patch downloading has to be done without IBS mode */
+1840-	set_bit(QCA_IBS_DISABLED, &qca->flags);
+1841-
+1842-	/* Enable controller to do both LE scan and BR/EDR inquiry
+--
+1859-	case QCA_WCN6750:
+1860-		soc_name = "wcn6750";
+1861-		break;
+1862-
+1863-	case QCA_WCN6855:
+1864-		soc_name = "wcn6855";
+1865-		break;
+1866-
+1867:	case QCA_WCN7850:
+1868-		soc_name = "wcn7850";
+1869-		break;
+1870-
+1871-	default:
+1872-		soc_name = "ROME/QCA6390";
+1873-	}
+1874-	bt_dev_info(hdev, "setting up %s", soc_name);
+1875-
+1876-	qca->memdump_state = QCA_MEMDUMP_IDLE;
+1877-
+1878-retry:
+1879:	ret = qca_power_on(hdev);
+1880-	if (ret)
+1881-		goto out;
+1882-
+1883-	clear_bit(QCA_SSR_TRIGGERED, &qca->flags);
+1884-
+1885-	switch (soc_type) {
+1886-	case QCA_WCN3988:
+1887-	case QCA_WCN3990:
+1888-	case QCA_WCN3991:
+1889-	case QCA_WCN3998:
+1890-	case QCA_WCN6750:
+1891-	case QCA_WCN6855:
+1892:	case QCA_WCN7850:
+1893-		qcadev = serdev_device_get_drvdata(hu->serdev);
+1894-		if (qcadev->bdaddr_property_broken)
+1895-			set_bit(HCI_QUIRK_BDADDR_PROPERTY_BROKEN, &hdev->quirks);
+1896-
+1897-		hci_set_aosp_capable(hdev);
+1898-
+1899-		ret = qca_read_soc_version(hdev, &ver, soc_type);
+1900-		if (ret)
+--
+1917-
+1918-	switch (soc_type) {
+1919-	case QCA_WCN3988:
+1920-	case QCA_WCN3990:
+1921-	case QCA_WCN3991:
+1922-	case QCA_WCN3998:
+1923-	case QCA_WCN6750:
+1924-	case QCA_WCN6855:
+1925:	case QCA_WCN7850:
+1926-		break;
+1927-
+1928-	default:
+1929-		/* Get QCA version information */
+1930-		ret = qca_read_soc_version(hdev, &ver, soc_type);
+1931-		if (ret)
+1932-			goto out;
+1933-	}
+--
+1993-	.id		= HCI_UART_QCA,
+1994-	.name		= "QCA",
+1995-	.manufacturer	= 29,
+1996-	.init_speed	= 115200,
+1997-	.oper_speed	= 3000000,
+1998-	.open		= qca_open,
+1999-	.close		= qca_close,
+2000-	.flush		= qca_flush,
+2001:	.setup		= qca_setup,
+2002-	.recv		= qca_recv,
+2003-	.enqueue	= qca_enqueue,
+2004-	.dequeue	= qca_dequeue,
+2005-};
+2006-
+2007-static const struct qca_device_data qca_soc_data_wcn3988 __maybe_unused = {
+2008-	.soc_type = QCA_WCN3988,
+2009-	.vregs = (struct qca_vreg []) {
+--
+2086-		{ "vddrfa0p8", 102000 },
+2087-		{ "vddrfa1p7", 302000 },
+2088-		{ "vddrfa1p2", 257000 },
+2089-	},
+2090-	.num_vregs = 6,
+2091-	.capabilities = QCA_CAP_WIDEBAND_SPEECH | QCA_CAP_VALID_LE_STATES,
+2092-};
+2093-
+2094:static const struct qca_device_data qca_soc_data_wcn7850 __maybe_unused = {
+2095:	.soc_type = QCA_WCN7850,
+2096-	.vregs = (struct qca_vreg []) {
+2097-		{ "vddio", 5000 },
+2098-		{ "vddaon", 26000 },
+2099-		{ "vdddig", 126000 },
+2100-		{ "vddrfa0p8", 102000 },
+2101-		{ "vddrfa1p2", 257000 },
+2102-		{ "vddrfa1p9", 302000 },
+2103-	},
+--
+2249-	}
+2250-
+2251-	qca->vreg_bulk = bulk;
+2252-	qca->num_vregs = num_vregs;
+2253-
+2254-	return 0;
+2255-}
+2256-
+2257:static int qca_serdev_probe(struct serdev_device *serdev)
+2258-{
+2259-	struct qca_serdev *qcadev;
+2260-	struct hci_dev *hdev;
+2261-	const struct qca_device_data *data;
+2262-	int err;
+2263-	bool power_ctrl_enabled = true;
+2264-
+2265-	qcadev = devm_kzalloc(&serdev->dev, sizeof(*qcadev), GFP_KERNEL);
+--
+2286-
+2287-	switch (qcadev->btsoc_type) {
+2288-	case QCA_WCN3988:
+2289-	case QCA_WCN3990:
+2290-	case QCA_WCN3991:
+2291-	case QCA_WCN3998:
+2292-	case QCA_WCN6750:
+2293-	case QCA_WCN6855:
+2294:	case QCA_WCN7850:
+2295-		qcadev->bt_power = devm_kzalloc(&serdev->dev,
+2296-						sizeof(struct qca_power),
+2297-						GFP_KERNEL);
+2298-		if (!qcadev->bt_power)
+2299-			return -ENOMEM;
+2300-
+2301-		qcadev->bt_power->dev = &serdev->dev;
+2302-		err = qca_init_regulators(qcadev->bt_power, data->vregs,
+--
+2320-		     data->soc_type == QCA_WCN6855))
+2321-			power_ctrl_enabled = false;
+2322-
+2323-		qcadev->sw_ctrl = devm_gpiod_get_optional(&serdev->dev, "swctrl",
+2324-					       GPIOD_IN);
+2325-		if (IS_ERR(qcadev->sw_ctrl) &&
+2326-		    (data->soc_type == QCA_WCN6750 ||
+2327-		     data->soc_type == QCA_WCN6855 ||
+2328:		     data->soc_type == QCA_WCN7850)) {
+2329-			dev_err(&serdev->dev, "failed to acquire SW_CTRL gpio\n");
+2330-			return PTR_ERR(qcadev->sw_ctrl);
+2331-		}
+2332-
+2333-		qcadev->susclk = devm_clk_get_optional(&serdev->dev, NULL);
+2334-		if (IS_ERR(qcadev->susclk)) {
+2335-			dev_err(&serdev->dev, "failed to acquire clk\n");
+2336-			return PTR_ERR(qcadev->susclk);
+--
+2392-
+2393-		if (data->capabilities & QCA_CAP_VALID_LE_STATES)
+2394-			set_bit(HCI_QUIRK_VALID_LE_STATES, &hdev->quirks);
+2395-	}
+2396-
+2397-	return 0;
+2398-}
+2399-
+2400:static void qca_serdev_remove(struct serdev_device *serdev)
+2401-{
+2402-	struct qca_serdev *qcadev = serdev_device_get_drvdata(serdev);
+2403-	struct qca_power *power = qcadev->bt_power;
+2404-
+2405-	switch (qcadev->btsoc_type) {
+2406-	case QCA_WCN3988:
+2407-	case QCA_WCN3990:
+2408-	case QCA_WCN3991:
+2409-	case QCA_WCN3998:
+2410-	case QCA_WCN6750:
+2411-	case QCA_WCN6855:
+2412:	case QCA_WCN7850:
+2413-		if (power->vregs_on) {
+2414-			qca_power_shutdown(&qcadev->serdev_hu);
+2415-			break;
+2416-		}
+2417-		fallthrough;
+2418-
+2419-	default:
+2420-		if (qcadev->susclk)
+--
+2598-	clear_bit(QCA_SUSPENDING, &qca->flags);
+2599-
+2600-	return 0;
+2601-}
+2602-
+2603-static SIMPLE_DEV_PM_OPS(qca_pm_ops, qca_suspend, qca_resume);
+2604-
+2605-#ifdef CONFIG_OF
+2606:static const struct of_device_id qca_bluetooth_of_match[] = {
+2607-	{ .compatible = "qcom,qca2066-bt", .data = &qca_soc_data_qca2066},
+2608-	{ .compatible = "qcom,qca6174-bt" },
+2609-	{ .compatible = "qcom,qca6390-bt", .data = &qca_soc_data_qca6390},
+2610-	{ .compatible = "qcom,qca9377-bt" },
+2611-	{ .compatible = "qcom,wcn3988-bt", .data = &qca_soc_data_wcn3988},
+2612-	{ .compatible = "qcom,wcn3990-bt", .data = &qca_soc_data_wcn3990},
+2613-	{ .compatible = "qcom,wcn3991-bt", .data = &qca_soc_data_wcn3991},
+2614-	{ .compatible = "qcom,wcn3998-bt", .data = &qca_soc_data_wcn3998},
+2615-	{ .compatible = "qcom,wcn6750-bt", .data = &qca_soc_data_wcn6750},
+2616-	{ .compatible = "qcom,wcn6855-bt", .data = &qca_soc_data_wcn6855},
+2617:	{ .compatible = "qcom,wcn7850-bt", .data = &qca_soc_data_wcn7850},
+2618-	{ /* sentinel */ }
+2619-};
+2620:MODULE_DEVICE_TABLE(of, qca_bluetooth_of_match);
+2621-#endif
+2622-
+2623-#ifdef CONFIG_ACPI
+2624-static const struct acpi_device_id qca_bluetooth_acpi_match[] = {
+2625-	{ "QCOM2066", (kernel_ulong_t)&qca_soc_data_qca2066 },
+2626-	{ "QCOM6390", (kernel_ulong_t)&qca_soc_data_qca6390 },
+2627-	{ "DLA16390", (kernel_ulong_t)&qca_soc_data_qca6390 },
+2628-	{ "DLB16390", (kernel_ulong_t)&qca_soc_data_qca6390 },
+--
+2641-	struct hci_dev  *hdev = hu->hdev;
+2642-
+2643-	if (hdev->dump.coredump)
+2644-		hdev->dump.coredump(hdev);
+2645-}
+2646-#endif
+2647-
+2648-static struct serdev_device_driver qca_serdev_driver = {
+2649:	.probe = qca_serdev_probe,
+2650:	.remove = qca_serdev_remove,
+2651-	.shutdown = qca_serdev_shutdown,
+2652-	.driver = {
+2653-		.name = "hci_uart_qca",
+2654:		.of_match_table = of_match_ptr(qca_bluetooth_of_match),
+2655-		.acpi_match_table = ACPI_PTR(qca_bluetooth_acpi_match),
+2656-		.pm = &qca_pm_ops,
+2657-#ifdef CONFIG_DEV_COREDUMP
+2658-		.coredump = hciqca_coredump,
+2659-#endif
+2660-	},
+2661-};
+2662-
+
+===== BTQCA.C: FIRMWARE AND NVM SELECTION =====
+90-	kfree_skb(skb);
+91-	if (err)
+92-		bt_dev_err(hdev, "QCA Failed to get version (%d)", err);
+93-
+94-	return err;
+95-}
+96-EXPORT_SYMBOL_GPL(qca_read_soc_version);
+97-
+98:static int qca_read_fw_build_info(struct hci_dev *hdev)
+99-{
+100-	struct sk_buff *skb;
+101-	struct edl_event_hdr *edl;
+102-	char *build_label;
+103-	char cmd;
+104-	int build_lbl_len, err = 0;
+105-
+106-	bt_dev_dbg(hdev, "QCA read fw build info");
+--
+686-		ret = qca_inject_cmd_complete_event(hdev);
+687-
+688-out:
+689-	vfree(data);
+690-
+691-	return ret;
+692-}
+693-
+694:static int qca_disable_soc_logging(struct hci_dev *hdev)
+695-{
+696-	struct sk_buff *skb;
+697-	u8 cmd[2];
+698-	int err;
+699-
+700-	cmd[0] = QCA_DISABLE_LOGGING_SUB_OP;
+701-	cmd[1] = 0x00;
+702-	skb = __hci_cmd_sync_ev(hdev, QCA_DISABLE_LOGGING, sizeof(cmd), cmd,
+--
+860-		config.type = ELF_TYPE_PATCH;
+861-		snprintf(config.fwname, sizeof(config.fwname),
+862-			 "qca/msbtfw%02x.mbn", rom_ver);
+863-		break;
+864-	case QCA_WCN6855:
+865-		snprintf(config.fwname, sizeof(config.fwname),
+866-			 "qca/hpbtfw%02x.tlv", rom_ver);
+867-		break;
+868:	case QCA_WCN7850:
+869-		snprintf(config.fwname, sizeof(config.fwname),
+870:			 "qca/hmtbtfw%02x.tlv", rom_ver);
+871-		break;
+872-	default:
+873-		snprintf(config.fwname, sizeof(config.fwname),
+874-			 "qca/rampatch_%08x.bin", soc_ver);
+875-	}
+876-
+877-	err = qca_download_firmware(hdev, &config, soc_type, rom_ver);
+878-	if (err < 0) {
+879-		bt_dev_err(hdev, "QCA Failed to download patch (%d)", err);
+880-		return err;
+881-	}
+882-
+883-	/* Give the controller some time to get ready to receive the NVM */
+884-	msleep(10);
+885-
+886:	if (soc_type == QCA_QCA2066 || soc_type == QCA_WCN7850)
+887-		qca_read_fw_board_id(hdev, &boardid);
+888-
+889-	/* Download NVM configuration */
+890-	config.type = TLV_TYPE_NVM;
+891-	if (firmware_name) {
+892-		/* The firmware name has an extension, use it directly */
+893-		if (qca_filename_has_extension(firmware_name)) {
+894-			snprintf(config.fwname, sizeof(config.fwname), "qca/%s", firmware_name);
+--
+925-			snprintf(config.fwname, sizeof(config.fwname),
+926-				 "qca/msnv%02x.bin", rom_ver);
+927-			break;
+928-		case QCA_WCN6855:
+929-			qca_read_fw_board_id(hdev, &boardid);
+930-			qca_get_nvm_name_by_board(config.fwname, sizeof(config.fwname),
+931-						  "hpnv", soc_type, ver, rom_ver, boardid);
+932-			break;
+933:		case QCA_WCN7850:
+934-			qca_get_nvm_name_by_board(config.fwname, sizeof(config.fwname),
+935:				 "hmtnv", soc_type, ver, rom_ver, boardid);
+936-			break;
+937-		default:
+938-			snprintf(config.fwname, sizeof(config.fwname),
+939-				 "qca/nvm_%08x.bin", soc_ver);
+940-		}
+941-	}
+942-
+943-	err = qca_download_firmware(hdev, &config, soc_type, rom_ver);
+--
+947-	}
+948-
+949-	switch (soc_type) {
+950-	case QCA_WCN3991:
+951-	case QCA_QCA2066:
+952-	case QCA_QCA6390:
+953-	case QCA_WCN6750:
+954-	case QCA_WCN6855:
+955:	case QCA_WCN7850:
+956:		err = qca_disable_soc_logging(hdev);
+957-		if (err < 0)
+958-			return err;
+959-		break;
+960-	default:
+961-		break;
+962-	}
+963-
+964-	/* WCN399x and WCN6750 supports the Microsoft vendor extension with 0xFD70 as the
+--
+982-		bt_dev_err(hdev, "QCA Failed to run HCI_RESET (%d)", err);
+983-		return err;
+984-	}
+985-
+986-	switch (soc_type) {
+987-	case QCA_WCN3991:
+988-	case QCA_WCN6750:
+989-	case QCA_WCN6855:
+990:	case QCA_WCN7850:
+991-		/* get fw build info */
+992:		err = qca_read_fw_build_info(hdev);
+993-		if (err < 0)
+994-			return err;
+995-		break;
+996-	default:
+997-		break;
+998-	}
+999-
+1000-	err = qca_check_bdaddr(hdev, &config);
+
+===== BTQCA.H: SOC ENUM =====
+132-	__le16 tag_id;
+133-	__le16 tag_len;
+134-	__le32 reserve1;
+135-	__le32 reserve2;
+136-	__u8   data[];
+137-} __packed;
+138-
+139-struct tlv_type_hdr {
+140-	__le32 type_len;
+141-	__u8   data[];
+142-} __packed;
+143-
+144:enum qca_btsoc_type {
+145-	QCA_INVALID = -1,
+146-	QCA_AR3002,
+147-	QCA_ROME,
+148-	QCA_WCN3988,
+149-	QCA_WCN3990,
+150-	QCA_WCN3998,
+151-	QCA_WCN3991,
+152-	QCA_QCA2066,
+153-	QCA_QCA6390,
+154-	QCA_WCN6750,
+155-	QCA_WCN6855,
+156:	QCA_WCN7850,
+157-};
+158-
+159-#if IS_ENABLED(CONFIG_BT_QCA)
+160-
+161-int qca_set_bdaddr_rome(struct hci_dev *hdev, const bdaddr_t *bdaddr);
+162-int qca_uart_setup(struct hci_dev *hdev, uint8_t baudrate,
+163:		   enum qca_btsoc_type soc_type, struct qca_btsoc_version ver,
+164-		   const char *firmware_name);
+165-int qca_read_soc_version(struct hci_dev *hdev, struct qca_btsoc_version *ver,
+166:			 enum qca_btsoc_type);
+167-int qca_set_bdaddr(struct hci_dev *hdev, const bdaddr_t *bdaddr);
+168-int qca_send_pre_shutdown_cmd(struct hci_dev *hdev);
+169-#else
+170-
+171-static inline int qca_set_bdaddr_rome(struct hci_dev *hdev, const bdaddr_t *bdaddr)
+172-{
+173-	return -EOPNOTSUPP;
+174-}
+175-
+176-static inline int qca_uart_setup(struct hci_dev *hdev, uint8_t baudrate,
+177:				 enum qca_btsoc_type soc_type,
+178-				 struct qca_btsoc_version ver,
+179-				 const char *firmware_name)
+180-{
+181-	return -EOPNOTSUPP;
+182-}
+183-
+184-static inline int qca_read_soc_version(struct hci_dev *hdev,
+185-				       struct qca_btsoc_version *ver,
+186:				       enum qca_btsoc_type)
+187-{
+188-	return -EOPNOTSUPP;
+189-}
+190-
+191-static inline int qca_set_bdaddr(struct hci_dev *hdev, const bdaddr_t *bdaddr)
+192-{
+193-	return -EOPNOTSUPP;
+194-}
+195-
+196-static inline int qca_send_pre_shutdown_cmd(struct hci_dev *hdev)
+197-{
+198-	return -EOPNOTSUPP;
+
+===== DEVICE TREE: WCN7750 AND BLUETOOTH NODE =====
+
+===== BLUETOOTH CONFIGURATION SYMBOLS =====
+
+===== END OF REPORT =====

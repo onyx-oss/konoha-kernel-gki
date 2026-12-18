@@ -434,7 +434,7 @@ static int qpnp_tm_update_critical_trip_temp(struct qpnp_tm_chip *chip,
 		case 0x0002:
 		case 0x0100:
 		case 0x0101:
-			require_s2_shutdown = true;
+			chip->require_stage2_shutdown = true;
 			break;
 		}
 	}
@@ -807,14 +807,14 @@ static int qpnp_tm_probe(struct platform_device *pdev)
 		if (ret < 0)
 			return ret;
 
+	}
 	if (chip->subtype == QPNP_TM_SUBTYPE_GEN2) {
-		dig_revision = (dig_major << 8) | dig_minor;
 		/*
 		 * Check if stage 2 automatic partial shutdown must remain
 		 * enabled to avoid potential repeated faults upon reaching
 		 * over-temperature stage 3.
 		 */
-		switch (dig_revision) {
+		switch (chip->dig_revision) {
 		case 0x0001:
 		case 0x0002:
 		case 0x0100:

@@ -53,6 +53,7 @@ static inline struct ioam6_pernet_data *ioam6_pernet(struct net *net)
 #endif
 }
 
+u8 ioam6_trace_compute_nodelen(u32 trace_type);
 struct ioam6_namespace *ioam6_namespace(struct net *net, __be16 id);
 void ioam6_fill_trace_data(struct sk_buff *skb,
 			   struct ioam6_namespace *ns,

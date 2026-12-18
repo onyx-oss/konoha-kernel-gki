@@ -77,8 +77,8 @@ typedef enum { noDictCtx, usingDictCtxHc } dictCtx_directive;
 
 
 /*===   Macros   ===*/
-#define MIN(a,b)   ( (a) < (b) ? (a) : (b) )
-#define MAX(a,b)   ( (a) > (b) ? (a) : (b) )
+#define LZ4_MIN(a,b)   ( (a) < (b) ? (a) : (b) )
+#define LZ4_MAX(a,b)   ( (a) > (b) ? (a) : (b) )
 
 
 /*===   Levels definition   ===*/
@@ -110,7 +110,7 @@ static cParams_t LZ4HC_getCLevelParams(int cLevel)
      * possibly something worth revisiting for consistency */
     if (cLevel < 1)
         cLevel = LZ4HC_CLEVEL_DEFAULT;
-    cLevel = MIN(LZ4HC_CLEVEL_MAX, cLevel);
+    cLevel = LZ4_MIN(LZ4HC_CLEVEL_MAX, cLevel);
     return k_clTable[cLevel];
 }
 
@@ -205,7 +205,7 @@ int LZ4HC_countBack(const BYTE* const ip, const BYTE* const match,
                     const BYTE* const iMin, const BYTE* const mMin)
 {
     int back = 0;
-    int const min = (int)MAX(iMin - ip, mMin - match);
+    int const min = (int)LZ4_MAX(iMin - ip, mMin - match);
     assert(min <= 0);
     assert(ip >= iMin); assert((size_t)(ip-iMin) < (1U<<31));
     assert(match >= mMin); assert((size_t)(match - mMin) < (1U<<31));
@@ -431,7 +431,7 @@ static LZ4HC_match_t LZ4MID_searchExtDict(const BYTE* ip, U32 ipIndex,
         assert(lDictEndIndex <= 1 GB);
         if (ipIndex - m8Index <= LZ4_DISTANCE_MAX) {
             const BYTE* const matchPtr = dictCtx->prefixStart - dictCtx->dictLimit + l8DictMatchIndex;
-            const size_t safeLen = MIN(lDictEndIndex - l8DictMatchIndex, (size_t)(iHighLimit - ip));
+            const size_t safeLen = LZ4_MIN(lDictEndIndex - l8DictMatchIndex, (size_t)(iHighLimit - ip));
             int mlt = (int)LZ4_count(ip, matchPtr, ip + safeLen);
             if (mlt >= MINMATCH) {
                 LZ4HC_match_t md;
@@ -449,7 +449,7 @@ static LZ4HC_match_t LZ4MID_searchExtDict(const BYTE* ip, U32 ipIndex,
         U32 m4Index = l4DictMatchIndex + gDictEndIndex - (U32)lDictEndIndex;
         if (ipIndex - m4Index <= LZ4_DISTANCE_MAX) {
             const BYTE* const matchPtr = dictCtx->prefixStart - dictCtx->dictLimit + l4DictMatchIndex;
-            const size_t safeLen = MIN(lDictEndIndex - l4DictMatchIndex, (size_t)(iHighLimit - ip));
+            const size_t safeLen = LZ4_MIN(lDictEndIndex - l4DictMatchIndex, (size_t)(iHighLimit - ip));
             int mlt = (int)LZ4_count(ip, matchPtr, ip + safeLen);
             if (mlt >= MINMATCH) {
                 LZ4HC_match_t md;
@@ -589,7 +589,7 @@ static int LZ4MID_compress (
                     if (pos8 >= dictIdx) {
                         /* extDict match candidate */
                         const BYTE* const matchPtr = dictStart + (pos8 - dictIdx);
-                        const size_t safeLen = MIN(prefixIdx - pos8, (size_t)(matchlimit - ip));
+                        const size_t safeLen = LZ4_MIN(prefixIdx - pos8, (size_t)(matchlimit - ip));
                         matchLength = LZ4_count(ip, matchPtr, ip + safeLen);
                         if (matchLength >= MINMATCH) {
                             DEBUGLOG(7, "found long match at ExtDict pos %u (len=%u)", pos8, matchLength);
@@ -637,7 +637,7 @@ static int LZ4MID_compress (
                     if (pos4 >= dictIdx) {
                         /* extDict match candidate */
                         const BYTE* const matchPtr = dictStart + (pos4 - dictIdx);
-                        const size_t safeLen = MIN(prefixIdx - pos4, (size_t)(matchlimit - ip));
+                        const size_t safeLen = LZ4_MIN(prefixIdx - pos4, (size_t)(matchlimit - ip));
                         matchLength = LZ4_count(ip, matchPtr, ip + safeLen);
                         if (matchLength >= MINMATCH) {
                             DEBUGLOG(7, "found match at ExtDict pos %u (len=%u)", pos4, matchLength);
@@ -1017,7 +1017,7 @@ LZ4HC_InsertAndGetWiderMatch (
                                 backLength += LZ4HC_reverseCountPattern(dictEnd, dictStart, rotatedPattern);
                             }
                             /* Limit backLength not go further than lowestMatchIndex */
-                            backLength = matchCandidateIdx - MAX(matchCandidateIdx - (U32)backLength, lowestMatchIndex);
+                            backLength = matchCandidateIdx - LZ4_MAX(matchCandidateIdx - (U32)backLength, lowestMatchIndex);
                             assert(matchCandidateIdx - backLength >= lowestMatchIndex);
                             currentSegmentLength = backLength + forwardPatternLength;
                             /* Adjust to end of pattern if the source pattern fits, otherwise the beginning of the pattern */
@@ -1039,7 +1039,7 @@ LZ4HC_InsertAndGetWiderMatch (
                                 } else {
                                     matchIndex = newMatchIndex;
                                     if (lookBackLength==0) {  /* no back possible */
-                                        size_t const maxML = MIN(currentSegmentLength, srcPatternLength);
+                                        size_t const maxML = LZ4_MIN(currentSegmentLength, srcPatternLength);
                                         if ((size_t)longest < maxML) {
                                             assert(prefixPtr - prefixIdx + matchIndex != ip);
                                             if ((size_t)(ip - prefixPtr) + prefixIdx - matchIndex > LZ4_DISTANCE_MAX) break;

@@ -1,4 +1,5 @@
 #!/bin/bash
+set -euo pipefail
 # ==========================================
 # Kali NetHunter Kernel Config Script
 # For Konoha Kernel (Linux 6.6.x GKI)
@@ -104,9 +105,10 @@ apply_nethunter_configs() {
     # ==========================================
     # 5. Bluetooth (external USB adapters)
     # ==========================================
-    echo "[*] Bluetooth USB..."
+    echo "[*] Bluetooth USB and VHCI..."
     scripts/config --file "$CONFIG_FILE" \
-        -m CONFIG_BT_HCIBTUSB
+        -m CONFIG_BT_HCIBTUSB \
+        -m CONFIG_BT_HCIVHCI
 
     # ==========================================
     # 6. USB Serial Adapters
@@ -200,10 +202,10 @@ revert_nethunter_source_patches() {
 }
 
 # Main
-if [ -z "$1" ]; then
+if [ "$#" -lt 1 ]; then
     echo "Usage: $0 <out_dir>"
     exit 1
 fi
 
 apply_nethunter_configs "$1"
-apply_nethunter_source_patches
+# Wireless source patches disabled after cfg80211/mac80211 audit.

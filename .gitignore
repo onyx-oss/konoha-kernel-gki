@@ -117,6 +117,10 @@ patches-*
 
 # quilt's files
 patches
+# Track only the audited DroidSpaces patch in the root patches directory.
+!/patches/
+/patches/*
+!/patches/droidspaces-sysvipc-kabi.patch
 series
 
 # ctags files
@@ -187,3 +191,6 @@ include/linux/susfs_def.h
 /vendor_blobs/
 
 Baseband-guard/
+
+# Keep audited RTL8188EUS firmware in the repository.
+!firmware/rtlwifi/rtl8188eufw.bin

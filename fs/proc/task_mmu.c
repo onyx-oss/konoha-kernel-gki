@@ -9,6 +9,7 @@
 #include <linux/highmem.h>
 #include <linux/ptrace.h>
 #include <linux/slab.h>
+#include <linux/srcu.h>
 #include <linux/pagemap.h>
 #include <linux/pgsize_migration.h>
 #include <linux/mempolicy.h>
@@ -553,7 +554,10 @@ static int show_vma_header_prefix(struct seq_file *m, unsigned long start,
 extern void susfs_sus_kstat_spoof_show_map_vma(struct inode *inode, dev_t *out_dev, unsigned long *out_ino);
 #endif // #ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
 #ifdef CONFIG_KSU_SUSFS_OPEN_REDIRECT
-extern int susfs_open_redirect_spoof_show_map_vma(struct inode *inode, unsigned long *out_ino, dev_t *out_dev, char *spoofed_name);
+extern struct srcu_struct susfs_srcu_open_redirect;
+extern int susfs_open_redirect_spoof_show_map_vma_srcu(
+        struct inode *inode, unsigned long *out_ino, dev_t *out_dev,
+        char **out_spoofed_name);
 #endif // #ifdef CONFIG_KSU_SUSFS_OPEN_REDIRECT
 
 static void
@@ -568,19 +572,39 @@ show_map_vma(struct seq_file *m, struct vm_area_struct *vma)
 	unsigned long start, end;
 	dev_t dev = 0;
 	const char *name = NULL;
-#ifdef CONFIG_KSU_SUSFS_OPEN_REDIRECT
-	char *spoofed_redirected_name = NULL;
-#endif // #ifdef CONFIG_KSU_SUSFS_OPEN_REDIRECT
+
 
 	if (file) {
 		struct inode *inode = file_inode(vma->vm_file);
 #ifdef CONFIG_KSU_SUSFS_OPEN_REDIRECT
-		if (SUSFS_IS_INODE_OPEN_REDIRECT(inode)) {
-			if (!susfs_open_redirect_spoof_show_map_vma(inode, &ino, &dev, spoofed_redirected_name)) {
-				pgoff = ((loff_t)vma->vm_pgoff) << PAGE_SHIFT;
-				goto orig_flow;
-			}
-		}
+                if (SUSFS_IS_INODE_OPEN_REDIRECT(inode)) {
+                        char *spoofed_redirected_name = NULL;
+                        int srcu_idx = srcu_read_lock(&susfs_srcu_open_redirect);
+                        int ret = susfs_open_redirect_spoof_show_map_vma_srcu(
+                                inode, &ino, &dev, &spoofed_redirected_name);
+
+                        if (!ret) {
+                                pgoff = ((loff_t)vma->vm_pgoff) << PAGE_SHIFT;
+                                start = vma->vm_start;
+                                end = VMA_PAD_START(vma);
+                                __fold_filemap_fixup_entry(
+                                        &((struct proc_maps_private *)m->private)->iter,
+                                        &end);
+                                if (show_vma_header_prefix(m, start, end, flags,
+                                                           pgoff, dev, ino)) {
+                                        srcu_read_unlock(&susfs_srcu_open_redirect,
+                                                         srcu_idx);
+                                        return;
+                                }
+                                seq_pad(m, ' ');
+                                if (spoofed_redirected_name)
+                                        seq_puts(m, spoofed_redirected_name);
+                                seq_putc(m, '\n');
+                                srcu_read_unlock(&susfs_srcu_open_redirect, srcu_idx);
+                                return;
+                        }
+                        srcu_read_unlock(&susfs_srcu_open_redirect, srcu_idx);
+                }
 #endif // #ifdef CONFIG_KSU_SUSFS_OPEN_REDIRECT
 #ifdef CONFIG_KSU_SUSFS_SUS_MAP
 		if (SUSFS_IS_INODE_SUS_MAP(inode)) {
@@ -608,9 +632,7 @@ show_map_vma(struct seq_file *m, struct vm_area_struct *vma)
 #endif // #ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
 	}
 
-#ifdef CONFIG_KSU_SUSFS_OPEN_REDIRECT
-orig_flow:
-#endif // #ifdef CONFIG_KSU_SUSFS_OPEN_REDIRECT
+
 
 	// [SUSFS-Fixup] Universal Shield: Hide Xposed/LSPosed modules in maps
 	{
@@ -673,15 +695,6 @@ orig_flow:
 	if (mm)
 		anon_name = anon_vma_name(vma);
 
-#ifdef CONFIG_KSU_SUSFS_OPEN_REDIRECT
-	if (spoofed_redirected_name) {
-		seq_pad(m, ' ');
-		seq_puts(m, spoofed_redirected_name);
-		seq_putc(m, '\n');
-		kfree(spoofed_redirected_name);
-		return;
-	}
-#endif // #ifdef CONFIG_KSU_SUSFS_OPEN_REDIRECT
 
 	if (file) {
 		if (anon_name) {
