@@ -1,0 +1,594 @@
+diff --git a/kernel/supercall/dispatch.c b/kernel/supercall/dispatch.c
+index df71d095..1d35c961 100644
+--- a/kernel/supercall/dispatch.c
++++ b/kernel/supercall/dispatch.c
+@@ -1166,6 +1166,10 @@ int ksu_handle_susfs_cmd(unsigned int cmd, void __user **arg)
+         susfs_add_open_redirect(arg);
+         return 0;
+     }
++    case CMD_SUSFS_REMOVE_OPEN_REDIRECT: {
++        susfs_remove_open_redirect(arg);
++        return 0;
++    }
+ #endif //#ifdef CONFIG_KSU_SUSFS_OPEN_REDIRECT
+ #ifdef CONFIG_KSU_SUSFS_SUS_MAP
+     case CMD_SUSFS_ADD_SUS_MAP: {
+diff --git a/userspace/ksud/src/android/susfs/api/features/open_redirect.rs b/userspace/ksud/src/android/susfs/api/features/open_redirect.rs
+index cc62b266..3e235122 100644
+--- a/userspace/ksud/src/android/susfs/api/features/open_redirect.rs
++++ b/userspace/ksud/src/android/susfs/api/features/open_redirect.rs
+@@ -1,16 +1,58 @@
+-use std::fs;
++use std::{fs, path::Path};
+ 
+-use anyhow::{Result, anyhow};
++use anyhow::{Context, Result, anyhow, bail};
+ 
+ use crate::android::susfs::{
+     api::{
+-        magic::{CMD_SUSFS_ADD_OPEN_REDIRECT, ERR_CMD_NOT_SUPPORTED, SUSFS_MAX_LEN_PATHNAME},
++        magic::{
++            CMD_SUSFS_ADD_OPEN_REDIRECT, CMD_SUSFS_REMOVE_OPEN_REDIRECT, ERR_CMD_NOT_SUPPORTED,
++            SUSFS_MAX_LEN_PATHNAME,
++        },
+         susfsctl::{parse_err, susfsctl},
+     },
+     enums::UidScheme,
+     utils::str_to_c_array,
+ };
+ 
++fn validate_kernel_path(path: &str, label: &str) -> Result<()> {
++    if path.as_bytes().contains(&0) {
++        bail!("Open Redirect {label} path contains a NUL byte");
++    }
++
++    if path.as_bytes().len() >= SUSFS_MAX_LEN_PATHNAME {
++        bail!("Open Redirect {label} path is too long (maximum 255 bytes)");
++    }
++
++    if !Path::new(path).is_absolute() {
++        bail!("Open Redirect {label} path must be absolute");
++    }
++
++    Ok(())
++}
++
++fn canonicalize_existing_path(path: &str, label: &str) -> Result<String> {
++    let canonical = fs::canonicalize(path)
++        .with_context(|| format!("Failed to canonicalize Open Redirect {label} path '{path}'"))?;
++
++    let canonical = canonical
++        .to_str()
++        .ok_or_else(|| anyhow!("Open Redirect {label} path is not valid UTF-8"))?;
++
++    validate_kernel_path(canonical, label)?;
++    Ok(canonical.to_owned())
++}
++
++/// Resolve both paths exactly as required by the kernel ADD operation.
++pub fn canonicalize_open_redirect_paths(
++    target_path: &str,
++    redirected_path: &str,
++) -> Result<(String, String)> {
++    let target = canonicalize_existing_path(target_path, "target")?;
++    let redirected = canonicalize_existing_path(redirected_path, "redirected")?;
++
++    Ok((target, redirected))
++}
++
+ #[repr(C)]
+ struct SusfsOpenRedirect {
+     target_pathname: [u8; SUSFS_MAX_LEN_PATHNAME],
+@@ -30,30 +72,118 @@ impl Default for SusfsOpenRedirect {
+     }
+ }
+ 
+-pub fn add_open_redirect(
++/// ADD using paths that have already been canonicalized and persisted.
++pub fn add_open_redirect_canonical(
+     target_path: &str,
+     redirected_path: &str,
+     uid_scheme: &UidScheme,
+ ) -> Result<()> {
+-    let abs_target = fs::canonicalize(target_path)?;
+-    let abs_redirect = fs::canonicalize(redirected_path)?;
++    validate_kernel_path(target_path, "target")?;
++    validate_kernel_path(redirected_path, "redirected")?;
+ 
+     let mut info = SusfsOpenRedirect::default();
+-    str_to_c_array(
+-        abs_target.to_str().ok_or(anyhow!("Invalid target path!"))?,
+-        &mut info.target_pathname,
+-    );
+-    str_to_c_array(
+-        abs_redirect
+-            .to_str()
+-            .ok_or(anyhow!("Invalid redirect path!"))?,
+-        &mut info.redirected_pathname,
+-    );
++
++    str_to_c_array(target_path, &mut info.target_pathname);
++    str_to_c_array(redirected_path, &mut info.redirected_pathname);
+ 
+     info.uid_scheme = (*uid_scheme) as i32;
+     info.err = ERR_CMD_NOT_SUPPORTED;
+ 
+     susfsctl(CMD_SUSFS_ADD_OPEN_REDIRECT, &mut info);
+     parse_err(CMD_SUSFS_ADD_OPEN_REDIRECT, info.err)?;
++
++    Ok(())
++}
++
++/// ADD using user-provided paths, canonicalizing them before dispatch.
++pub fn add_open_redirect(
++    target_path: &str,
++    redirected_path: &str,
++    uid_scheme: &UidScheme,
++) -> Result<()> {
++    let (target, redirected) = canonicalize_open_redirect_paths(target_path, redirected_path)?;
++
++    add_open_redirect_canonical(&target, &redirected, uid_scheme)
++}
++
++#[repr(C)]
++struct SusfsOpenRedirectRemove {
++    target_pathname: [u8; SUSFS_MAX_LEN_PATHNAME],
++    err: i32,
++}
++
++impl Default for SusfsOpenRedirectRemove {
++    fn default() -> Self {
++        Self {
++            target_pathname: [0; SUSFS_MAX_LEN_PATHNAME],
++            err: 0,
++        }
++    }
++}
++
++/// Resolve a REMOVE target. When the target no longer exists, retain its
++/// final component after canonicalizing its parent directory.
++fn canonicalize_open_redirect_target_for_remove(target_path: &str) -> Result<String> {
++    let path = Path::new(target_path);
++
++    let canonical = match fs::canonicalize(path) {
++        Ok(path) => path,
++        Err(original_error) => {
++            let file_name = path.file_name().ok_or_else(|| {
++                anyhow!(
++                    "Invalid Open Redirect target '{}': {}",
++                    target_path,
++                    original_error
++                )
++            })?;
++
++            let parent = path
++                .parent()
++                .filter(|parent| !parent.as_os_str().is_empty())
++                .unwrap_or_else(|| Path::new("."));
++
++            fs::canonicalize(parent)
++                .with_context(|| {
++                    format!(
++                        "Failed to canonicalize parent of Open Redirect target '{}': {}",
++                        target_path, original_error
++                    )
++                })?
++                .join(file_name)
++        }
++    };
++
++    let canonical = canonical
++        .to_str()
++        .ok_or_else(|| anyhow!("Invalid Open Redirect target path encoding"))?;
++
++    validate_kernel_path(canonical, "target")?;
++    Ok(canonical.to_owned())
++}
++
++/// REMOVE using the exact canonical pathname previously sent to the kernel.
++/// This deliberately does not resolve symlinks again.
++pub fn remove_open_redirect_canonical(target_path: &str) -> Result<()> {
++    validate_kernel_path(target_path, "target")?;
++
++    let mut info = SusfsOpenRedirectRemove::default();
++
++    str_to_c_array(target_path, &mut info.target_pathname);
++    info.err = ERR_CMD_NOT_SUPPORTED;
++
++    susfsctl(CMD_SUSFS_REMOVE_OPEN_REDIRECT, &mut info);
++
++    // The requested state is already achieved if the kernel has no entry.
++    if info.err == -libc::ENOENT {
++        return Ok(());
++    }
++
++    parse_err(CMD_SUSFS_REMOVE_OPEN_REDIRECT, info.err)?;
+     Ok(())
+ }
++
++/// REMOVE using a user-provided path.
++pub fn remove_open_redirect(target_path: &str) -> Result<()> {
++    let canonical = canonicalize_open_redirect_target_for_remove(target_path)?;
++    remove_open_redirect_canonical(&canonical)
++}
+diff --git a/userspace/ksud/src/android/susfs/api/magic.rs b/userspace/ksud/src/android/susfs/api/magic.rs
+index f0e5c679..f97b7c75 100644
+--- a/userspace/ksud/src/android/susfs/api/magic.rs
++++ b/userspace/ksud/src/android/susfs/api/magic.rs
+@@ -12,6 +12,7 @@ pub(super) const CMD_SUSFS_SET_UNAME: u64 = 0x55590;
+ pub(super) const CMD_SUSFS_ENABLE_LOG: u64 = 0x555a0;
+ pub(super) const CMD_SUSFS_SET_CMDLINE_OR_BOOTCONFIG: u64 = 0x555b0;
+ pub(super) const CMD_SUSFS_ADD_OPEN_REDIRECT: u64 = 0x555c0;
++pub(super) const CMD_SUSFS_REMOVE_OPEN_REDIRECT: u64 = 0x555c1;
+ pub(super) const CMD_SUSFS_SHOW_VERSION: u64 = 0x555e1;
+ pub(super) const CMD_SUSFS_SHOW_ENABLED_FEATURES: u64 = 0x555e2;
+ pub(super) const CMD_SUSFS_SHOW_VARIANT: u64 = 0x555e3;
+diff --git a/userspace/ksud/src/android/susfs/api/prelude.rs b/userspace/ksud/src/android/susfs/api/prelude.rs
+index 3fd1b61e..d9e1746f 100644
+--- a/userspace/ksud/src/android/susfs/api/prelude.rs
++++ b/userspace/ksud/src/android/susfs/api/prelude.rs
+@@ -1,7 +1,10 @@
+ pub use crate::android::susfs::api::features::{
+     avc_spoofing::enable_avc_log_spoofing,
+     enable_log::enable_log,
+-    open_redirect::add_open_redirect,
++    open_redirect::{
++        add_open_redirect, add_open_redirect_canonical, canonicalize_open_redirect_paths,
++        remove_open_redirect, remove_open_redirect_canonical,
++    },
+     priority_uid_filter::set_priority_uid_filter,
+     show::{enabled_features, variant, version},
+     spoof_cmdline_or_bootconfig::set_cmdline_or_bootconfig,
+diff --git a/userspace/ksud/src/android/susfs/config/apply_ops.rs b/userspace/ksud/src/android/susfs/config/apply_ops.rs
+index 43f5f084..3122250e 100644
+--- a/userspace/ksud/src/android/susfs/config/apply_ops.rs
++++ b/userspace/ksud/src/android/susfs/config/apply_ops.rs
+@@ -119,8 +119,49 @@ impl Config {
+     }
+ 
+     pub fn apply_open_redirect(&self) -> Result<&Self> {
+-        apply_multiply(&self.open_redirect, |i| {
+-            api::add_open_redirect(&i.target_path, &i.redirected_path, &i.uid_scheme)
++        // A canonical pathname identifies one effective kernel rule.
++        // BTreeMap gives deterministic ordering and prevents HashSet iteration
++        // from deciding which conflicting alias wins.
++        let mut rules = std::collections::BTreeMap::<String, (String, enums::UidScheme)>::new();
++
++        // Validate and canonicalize every entry before touching the kernel.
++        for item in &self.open_redirect {
++            let (target, redirected) =
++                match (&item.canonical_target_path, &item.canonical_redirected_path) {
++                    (Some(target), Some(redirected)) => (target.clone(), redirected.clone()),
++                    (None, None) => api::canonicalize_open_redirect_paths(
++                        &item.target_path,
++                        &item.redirected_path,
++                    )?,
++                    _ => {
++                        bail!(
++                            "Open Redirect config for '{}' has incomplete canonical path metadata",
++                            item.target_path
++                        );
++                    }
++                };
++
++            if let Some((previous_redirected, previous_uid)) = rules.get(&target) {
++                let same_effective_rule = previous_redirected == &redirected
++                    && (*previous_uid as i32) == (item.uid_scheme as i32);
++
++                if !same_effective_rule {
++                    bail!(
++                        "Conflicting Open Redirect entries share canonical target '{}'; \
++                         reconcile their destinations and UID schemes before APPLY",
++                        target
++                    );
++                }
++            } else {
++                rules.insert(target, (redirected, item.uid_scheme));
++            }
++        }
++
++        // Each canonical target is now represented by exactly one rule.
++        let rules: Vec<_> = rules.into_iter().collect();
++
++        apply_multiply(rules, |(target, (redirected, uid_scheme))| {
++            api::add_open_redirect_canonical(&target, &redirected, &uid_scheme)
+         })
+         .map(|_| self)
+     }
+diff --git a/userspace/ksud/src/android/susfs/config/cli.rs b/userspace/ksud/src/android/susfs/config/cli.rs
+index ad8b9d0d..93567a9e 100644
+--- a/userspace/ksud/src/android/susfs/config/cli.rs
++++ b/userspace/ksud/src/android/susfs/config/cli.rs
+@@ -1,11 +1,11 @@
+ use std::path::PathBuf;
+ 
+-use anyhow::{Context, Result, bail};
++use anyhow::{Context, Result, anyhow, bail};
+ use clap::{Subcommand, ValueEnum};
+ use num_enum::TryFromPrimitive;
+ use serde::Serialize;
+ 
+-use crate::android::susfs::{config::model::Config, enums::UidScheme};
++use crate::android::susfs::{api::prelude as api, config::model::Config, enums::UidScheme};
+ 
+ #[derive(Debug, Subcommand)]
+ pub enum ConfigCommand {
+@@ -380,10 +380,214 @@ fn run_open_redirect(command: OpenRedirectConfigCommand) -> Result<()> {
+                     .map(|_| ())
+             })
+         }
+-        OpenRedirectConfigCommand::Remove { target_path } => update_config(|config| {
+-            config.remove_open_redirect(&target_path);
++        OpenRedirectConfigCommand::Remove { target_path } => {
++            // Only a genuinely missing config file may fall back to defaults.
++            let mut config = match Config::read() {
++                Ok(config) => config,
++                Err(error)
++                    if error
++                        .downcast_ref::<std::io::Error>()
++                        .is_some_and(|io_error| {
++                            io_error.kind() == std::io::ErrorKind::NotFound
++                        }) =>
++                {
++                    Config::default()
++                }
++                Err(error) => {
++                    return Err(
++                        error.context("Failed to read SUSFS config; Open Redirect REMOVE aborted")
++                    );
++                }
++            };
++
++            // Resolve the requested path only when it currently exists.
++            // This avoids mistaking a deleted symlink's name for its old target.
++            let requested_canonical = std::fs::canonicalize(&target_path)
++                .ok()
++                .and_then(|path| path.to_str().map(str::to_owned));
++
++            let exact_canonical = config
++                .open_redirect
++                .get(target_path.as_str())
++                .and_then(|item| item.canonical_target_path.clone());
++
++            // Also allow the caller to supply the stored canonical pathname.
++            let canonical_key_match = config
++                .open_redirect
++                .iter()
++                .find(|item| item.canonical_target_path.as_deref() == Some(target_path.as_str()))
++                .and_then(|item| item.canonical_target_path.clone());
++
++            let canonical_identity = exact_canonical
++                .or(canonical_key_match)
++                .or(requested_canonical);
++
++            // Collect every persisted entry that can be proven to identify
++            // the same canonical kernel target.
++            let matching_rules: Vec<_> = config
++                .open_redirect
++                .iter()
++                .filter(|item| {
++                    let matches_canonical =
++                        canonical_identity.as_deref().is_some_and(|canonical| {
++                            item.canonical_target_path.as_deref() == Some(canonical)
++                                || (item.canonical_target_path.is_none()
++                                    && std::fs::canonicalize(&item.target_path)
++                                        .ok()
++                                        .and_then(|path| path.to_str().map(str::to_owned))
++                                        .as_deref()
++                                        == Some(canonical))
++                        });
++
++                    item.target_path == target_path || matches_canonical
++                })
++                .map(|item| {
++                    (
++                        item.target_path.clone(),
++                        item.redirected_path.clone(),
++                        item.uid_scheme,
++                        item.canonical_target_path.clone(),
++                        item.canonical_redirected_path.clone(),
++                    )
++                })
++                .collect();
++
++            // Do not proceed with malformed metadata.
++            if matching_rules
++                .iter()
++                .any(|(_, _, _, canonical_target, canonical_redirected)| {
++                    canonical_target.is_some() != canonical_redirected.is_some()
++                })
++            {
++                bail!(
++                    "Open Redirect config contains incomplete canonical path metadata; REMOVE aborted"
++                );
++            }
++
++            // A legacy entry whose target no longer exists cannot be safely
++            // resolved: its original symlink destination is not recorded.
++            if !matching_rules.is_empty() && canonical_identity.is_none() {
++                bail!(
++                    "Cannot safely remove legacy Open Redirect entry '{}': \
++                     target is missing and canonical path metadata is unavailable",
++                    target_path
++                );
++            }
++
++            // The kernel stores only one effective rule per canonical target.
++            // HashSet iteration order is not stable, so conflicting aliases
++            // cannot be rolled back deterministically.
++            let mut rollback_rule: Option<(String, String, UidScheme)> = None;
++
++            for (
++                old_target,
++                old_redirect,
++                old_uid_scheme,
++                old_canonical_target,
++                old_canonical_redirected,
++            ) in &matching_rules
++            {
++                let canonical_target = old_canonical_target
++                    .clone()
++                    .or_else(|| canonical_identity.clone())
++                    .ok_or_else(|| {
++                        anyhow!("Cannot determine canonical target for '{}'", old_target)
++                    })?;
++
++                if canonical_identity
++                    .as_deref()
++                    .is_some_and(|identity| identity != canonical_target.as_str())
++                {
++                    bail!(
++                        "Conflicting canonical target metadata for Open Redirect '{}'",
++                        old_target
++                    );
++                }
++
++                let canonical_redirected = match old_canonical_redirected {
++                    Some(path) => path.clone(),
++                    None => {
++                        let path = std::fs::canonicalize(old_redirect).with_context(|| {
++                            format!(
++                                "Cannot safely resolve legacy Open Redirect destination '{}'",
++                                old_redirect
++                            )
++                        })?;
++
++                        path.to_str()
++                            .ok_or_else(|| {
++                                anyhow!(
++                                    "Legacy Open Redirect destination is not valid UTF-8: '{}'",
++                                    old_redirect
++                                )
++                            })?
++                            .to_owned()
++                    }
++                };
++
++                let candidate = (canonical_target, canonical_redirected, *old_uid_scheme);
++
++                if let Some((previous_target, previous_redirected, previous_uid)) =
++                    rollback_rule.as_ref()
++                {
++                    let same_effective_rule = previous_target == &candidate.0
++                        && previous_redirected == &candidate.1
++                        && (*previous_uid as i32) == (candidate.2 as i32);
++
++                    if !same_effective_rule {
++                        bail!(
++                            "Conflicting Open Redirect aliases share canonical target '{}', \
++                             but have different destinations or UID schemes. \
++                             Reconcile the config before REMOVE.",
++                            candidate.0
++                        );
++                    }
++                } else {
++                    rollback_rule = Some(candidate);
++                }
++            }
++
++            // Use the stored canonical pathname when available.
++            // Legacy or unconfigured paths use the resolving wrapper.
++            match canonical_identity.as_deref() {
++                Some(path) => api::remove_open_redirect_canonical(path)?,
++                None => api::remove_open_redirect(&target_path)?,
++            }
++
++            if matching_rules.is_empty() {
++                return Ok(());
++            }
++
++            // Remove every matching HashSet key, not just the first alias.
++            for (old_target, _, _, _, _) in &matching_rules {
++                config.remove_open_redirect(old_target);
++            }
++
++            if let Err(save_error) = config.save() {
++                // The config file remains unchanged if the atomic save fails.
++                // Restore the single effective kernel rule, not every alias.
++                let rollback_result = match rollback_rule.as_ref() {
++                    Some((target, redirected, uid_scheme)) => {
++                        api::add_open_redirect_canonical(target, redirected, uid_scheme)
++                    }
++                    None => Ok(()),
++                };
++
++                if let Err(rollback_error) = rollback_result {
++                    return Err(anyhow!(
++                        "SUSFS config save failed: {save_error:#}; \
++                         kernel rollback also failed: {rollback_error:#}"
++                    ));
++                }
++
++                return Err(save_error.context(
++                    "Failed to save SUSFS config after Open Redirect REMOVE; \
++                     the previous effective kernel rule was restored when available",
++                ));
++            }
++
+             Ok(())
+-        }),
++        }
+         OpenRedirectConfigCommand::List => print_json(&Config::read_or_default().open_redirect),
+     }
+ }
+diff --git a/userspace/ksud/src/android/susfs/config/model.rs b/userspace/ksud/src/android/susfs/config/model.rs
+index 80663bcc..60220ff2 100644
+--- a/userspace/ksud/src/android/susfs/config/model.rs
++++ b/userspace/ksud/src/android/susfs/config/model.rs
+@@ -107,6 +107,10 @@ pub struct SusKstatStatically {
+ pub struct OpenRedirectItem {
+     pub target_path: String,
+     pub redirected_path: String,
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub canonical_target_path: Option<String>,
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub canonical_redirected_path: Option<String>,
+     pub uid_scheme: UidScheme,
+ }
+ impl_hashset_indexkey!(OpenRedirectItem, target_path);
+diff --git a/userspace/ksud/src/android/susfs/config/set_ops.rs b/userspace/ksud/src/android/susfs/config/set_ops.rs
+index ae066ff2..722528f4 100644
+--- a/userspace/ksud/src/android/susfs/config/set_ops.rs
++++ b/userspace/ksud/src/android/susfs/config/set_ops.rs
+@@ -1,4 +1,5 @@
+ use crate::android::susfs::{
++    api::prelude::canonicalize_open_redirect_paths,
+     config::model::{Config, OpenRedirectItem, SusKstatItem, SusKstatStatically, SusPathItem},
+     enums::{SusKstatType, UidScheme},
+     macros::ensure_path_exists,
+@@ -143,11 +144,35 @@ impl Config {
+     ) -> Result<&mut Self> {
+         ensure_path_exists!(target_path);
+         ensure_path_exists!(redirected_path);
++
++        let (canonical_target_path, canonical_redirected_path) =
++            canonicalize_open_redirect_paths(target_path, redirected_path)?;
++
++        // A canonical target identifies the kernel rule. Remove an existing
++        // entry for the same target, including legacy entries without metadata.
++        self.open_redirect.retain(|item| {
++            let legacy_canonical_match = item.canonical_target_path.is_none()
++                && std::fs::canonicalize(&item.target_path)
++                    .ok()
++                    .and_then(|path| path.to_str().map(str::to_owned))
++                    .as_deref()
++                    == Some(canonical_target_path.as_str());
++
++            let matches_canonical_target = item.canonical_target_path.as_deref()
++                == Some(canonical_target_path.as_str())
++                || legacy_canonical_match;
++
++            item.target_path != target_path && !matches_canonical_target
++        });
++
+         self.open_redirect.replace(OpenRedirectItem {
+             target_path: target_path.to_string(),
+             redirected_path: redirected_path.to_string(),
++            canonical_target_path: Some(canonical_target_path),
++            canonical_redirected_path: Some(canonical_redirected_path),
+             uid_scheme: *uid_scheme,
+         });
++
+         Ok(self)
+     }
+ 
