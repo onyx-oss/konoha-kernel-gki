@@ -111,11 +111,21 @@ def main():
         if header_text.count(open_struct) != 1:
             fail("Anchor st_susfs_open_redirect_hlist tidak ditemukan tepat satu kali.")
 
+        open_guard = "#ifdef CONFIG_KSU_SUSFS_OPEN_REDIRECT"
         guard = "#endif // #ifdef CONFIG_KSU_SUSFS_OPEN_REDIRECT"
+
         start = header_text.index(open_struct)
+        open_start = header_text.rfind(open_guard, 0, start)
         end = header_text.find(guard, start)
-        if end < 0 or header_text.count(guard) != 1:
-            fail("Penutup CONFIG_KSU_SUSFS_OPEN_REDIRECT tidak valid.")
+
+        # SUSFS uses this same guard for enum, structs, and prototypes.
+        # Validate the nearest enclosing block, not its global occurrence count.
+        if (
+            open_start < 0
+            or end < 0
+            or header_text.find(guard, open_start, start) >= 0
+        ):
+            fail("Penutup blok STRUCT CONFIG_KSU_SUSFS_OPEN_REDIRECT tidak valid.")
 
         new_struct = (
             "\nstruct st_susfs_open_redirect_remove {\n"
