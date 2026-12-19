@@ -31,7 +31,7 @@ jobs:
             g++-multilib gcc-multilib git gnupg gperf \
             imagemagick kmod lib32ncurses-dev lib32readline-dev \
             lib32z1-dev libncurses-dev libsdl1.2-dev libssl-dev \
-            libxml2 libxml2-utils lzop pngcrush rsync schedtool \
+            libxml2-16 libxml2-utils lzop pngcrush rsync schedtool \
             squashfs-tools unzip xsltproc zip zlib1g-dev \
             python3 jq
 
