@@ -3,34 +3,23 @@ name: ONYX ELITE NETHUNTER - POCO F7
 on:
   push:
     branches:
-      - main
       - feature/nethunter
   workflow_dispatch:
-  schedule:
-    - cron: '0 17 * * *'
 
 permissions:
   contents: write
 
 jobs:
   build:
-    name: ONYX ELITE NETHUNTER - Performance 500 Hz
-    runs-on: ubuntu-24.04
+    name: ONYX ELITE NETHUNTER - Performance 500 Hz (Full LTO)
+    runs-on: ubuntu-26.04
     timeout-minutes: 360
+    outputs:
+      kernel_release: ${{ steps.verify.outputs.kernel_release }}
 
     steps:
-      - name: Create Swap
-        run: |
-          SWAPFILE="/mnt/build_swapfile"
-          if ! sudo fallocate -l 10G "$SWAPFILE"; then
-            sudo dd if=/dev/zero of="$SWAPFILE" bs=1M count=10240 status=progress
-          fi
-          sudo chmod 600 "$SWAPFILE"
-          sudo mkswap "$SWAPFILE"
-          sudo swapon "$SWAPFILE"
-
       - name: Checkout Kernel Source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           path: gki-clo
 
@@ -44,14 +33,45 @@ jobs:
             lib32z1-dev libncurses-dev libsdl1.2-dev libssl-dev \
             libxml2 libxml2-utils lzop pngcrush rsync schedtool \
             squashfs-tools unzip xsltproc zip zlib1g-dev \
-            python3 clang lld llvm jq
+            python3 jq
 
-      - name: Download Clang Toolchain
+      - name: Install and Verify Clang/LLVM 21.1.8
         run: |
-          mkdir -p toolchains
-          git clone --depth=1 \
-            https://github.com/ZyCromerZ/Clang.git \
-            -b main toolchains/clang
+          sudo apt-get install -y clang-21 lld-21 llvm-21 llvm-21-tools
+
+          CLANG_BIN="/usr/lib/llvm-21/bin/clang"
+          LLD_BIN="/usr/lib/llvm-21/bin/ld.lld"
+
+          test -x "$CLANG_BIN"
+          test -x "$LLD_BIN"
+
+          CLANG_VERSION="$("$CLANG_BIN" --version | head -n 1)"
+          LLD_VERSION="$("$LLD_BIN" --version | head -n 1)"
+
+          echo "$CLANG_VERSION"
+          echo "$LLD_VERSION"
+
+          grep -Fq "21.1.8" <<< "$CLANG_VERSION" || {
+            echo "ERROR: Clang 21.1.8 is required."
+            exit 1
+          }
+
+          grep -Fq "21.1.8" <<< "$LLD_VERSION" || {
+            echo "ERROR: LLD 21.1.8 is required."
+            exit 1
+          }
+
+          echo "CLANG_PATH=/usr/lib/llvm-21" >> "$GITHUB_ENV"
+          echo "/usr/lib/llvm-21/bin" >> "$GITHUB_PATH"
+
+      - name: Check Runner Resources
+        run: |
+          echo "===== CPU ====="
+          nproc --all
+          echo "===== MEMORY ====="
+          free -h
+          echo "===== DISK ====="
+          df -h "$GITHUB_WORKSPACE"
 
       - name: Setup AnyKernel3
         run: |
@@ -61,6 +81,8 @@ jobs:
           fi
 
       - name: Build ONYX ELITE NETHUNTER
+        env:
+          BUILD_JOBS: 2
         run: |
           cd gki-clo
           chmod +x build.sh
@@ -71,7 +93,7 @@ jobs:
             root=bakasu \
             kpm=off \
             hardened=on \
-            bypasscharging=on \
+            bypasscharging=off \
             droidspaces=on \
             nethunter=on \
             htsr=off \
@@ -81,28 +103,84 @@ jobs:
             debug=off \
             baseband_guard=off \
             autofdo=off \
-            lto=thin \
+            lto=full \
             kernel_name=-Onyx-Elite-NetHunter \
             spoof_uname=off
 
       - name: Verify Build Artifacts
+        id: verify
+        shell: bash
         run: |
           RELEASE_DIR="gki-clo/Onyx-Elite-NetHunter-Release"
+          CONFIG="gki-clo/out/.config"
 
           if [ ! -d "$RELEASE_DIR" ]; then
             echo "ERROR: Release directory was not created."
             exit 1
           fi
 
-          find "$RELEASE_DIR" -maxdepth 1 -type f -name '*.zip' -print
+          grep -Fxq 'CONFIG_HZ=500' "$CONFIG"
+          grep -Fxq 'CONFIG_LTO_CLANG_FULL=y' "$CONFIG"
+          grep -Fxq 'CONFIG_KSU=y' "$CONFIG"
+          grep -Fxq 'CONFIG_KSU_SUSFS=y' "$CONFIG"
 
-          if ! find "$RELEASE_DIR" -maxdepth 1 -type f -name '*.zip' -print -quit | grep -q .; then
-            echo "ERROR: No ZIP artifacts were produced."
+          if [ -z "${KERNEL_RELEASE:-}" ]; then
+            echo "ERROR: KERNEL_RELEASE was not exported by build.sh."
             exit 1
           fi
 
-      - name: Upload Artifact
-        uses: actions/upload-artifact@v4
+          mapfile -t KERNEL_ZIPS < <(
+            find "$RELEASE_DIR" -maxdepth 1 -type f \
+              -name 'Onyx-Elite-NetHunter-*.zip' \
+              ! -name 'Onyx-Elite-NetHunter-BakaSU-Module-*.zip' \
+              -print
+          )
+
+          mapfile -t NETHUNTER_MODULE_ZIPS < <(
+            find "$RELEASE_DIR" -maxdepth 1 -type f \
+              -name 'Onyx-Elite-NetHunter-BakaSU-Module-*.zip' \
+              -print
+          )
+
+          mapfile -t ALL_ZIPS < <(
+            find "$RELEASE_DIR" -maxdepth 1 -type f -name '*.zip' -print
+          )
+
+          echo "===== BUILD ARTIFACTS ====="
+          printf '%s\n' "${ALL_ZIPS[@]}"
+
+          if [ "${#KERNEL_ZIPS[@]}" -ne 1 ]; then
+            echo "ERROR: Expected exactly one kernel ZIP."
+            exit 1
+          fi
+
+          if [ "${#NETHUNTER_MODULE_ZIPS[@]}" -ne 1 ]; then
+            echo "ERROR: Expected exactly one NetHunter BakaSU Module ZIP."
+            exit 1
+          fi
+
+          if [ "${#ALL_ZIPS[@]}" -ne 2 ]; then
+            echo "ERROR: Expected exactly two release ZIP artifacts."
+            exit 1
+          fi
+
+          echo "[+] Verifying kernel ZIP..."
+          unzip -tq "${KERNEL_ZIPS[0]}" >/dev/null
+
+          echo "[+] Verifying NetHunter BakaSU Module ZIP..."
+          unzip -tq "${NETHUNTER_MODULE_ZIPS[0]}" >/dev/null
+
+          MODULE_RELEASE="$(unzip -p "${NETHUNTER_MODULE_ZIPS[0]}" kernel.release)"
+          if [ "$MODULE_RELEASE" != "$KERNEL_RELEASE" ]; then
+            echo "ERROR: Module ZIP kernel.release does not match the built kernel."
+            exit 1
+          fi
+
+          echo "kernel_release=$KERNEL_RELEASE" >> "$GITHUB_OUTPUT"
+          echo "[+] Both ZIP artifacts and kernel release verified."
+
+      - name: Upload Build Artifacts
+        uses: actions/upload-artifact@v7
         with:
           name: Onyx-Elite-NetHunter-${{ github.run_number }}
           path: gki-clo/Onyx-Elite-NetHunter-Release/*.zip
@@ -112,19 +190,19 @@ jobs:
   release:
     needs: build
     if: success()
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: write
 
     steps:
       - name: Download Build Artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: Onyx-Elite-NetHunter-${{ github.run_number }}
           path: release_assets
 
       - name: Create ONYX ELITE NETHUNTER Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: onyx-elite-nethunter-${{ github.run_number }}
           name: ONYX ELITE NETHUNTER - Build ${{ github.run_number }}
@@ -133,7 +211,7 @@ jobs:
 
             **Device:** POCO F7 (onyx)
 
-            **Kernel release:** 6.6.142-Onyx-Elite-NetHunter
+            **Kernel release:** ${{ needs.build.outputs.kernel_release }}
 
             **Kernel base:** Kono-Ha Kernel GKI
 
@@ -145,8 +223,10 @@ jobs:
             | Hardened | Enabled |
             | NetHunter | Enabled |
             | DroidSpaces | Enabled |
-            | Bypass Charging | Enabled |
-            | LTO | Thin |
+            | Bypass Charging | Disabled |
+            | LTO | Full |
+
+            **Compiler:** Clang/LLD 21.1.8
 
             Developer: Popeysky
 

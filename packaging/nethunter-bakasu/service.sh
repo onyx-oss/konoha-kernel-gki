@@ -36,7 +36,7 @@ load_module() {
         return 0
     fi
 
-    "$MODPROBE" -d "$MODDIR" "$module" >> "$LOG" 2>&1
+    "$MODPROBE" -d "$MODULE_ROOT" "$module" >> "$LOG" 2>&1
     result=$?
 
     if [ "$result" -eq 0 ]; then

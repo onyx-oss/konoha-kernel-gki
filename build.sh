@@ -100,6 +100,42 @@ esac
 # Paths
 # ==========================================
 KERNEL_DIR=$(pwd)
+
+# Build-owned temporary directories.
+MODULES_STAGE_DIR=""
+TEMP_DIR=""
+NH_MODULE_STAGE=""
+
+cleanup_build_dirs() {
+    local build_status=$?
+    trap - EXIT
+    local dir
+
+    for dir in "$MODULES_STAGE_DIR" "$TEMP_DIR" "$NH_MODULE_STAGE"; do
+        [ -n "$dir" ] || continue
+
+        case "$dir" in
+            "$KERNEL_DIR"/.nethunter-modules.*|\
+            "$KERNEL_DIR"/.anykernel_temp.*|\
+            "$KERNEL_DIR"/.nethunter-module-package.*)
+                rm -rf -- "$dir" || printf \
+                    '[-] Warning: failed to remove temporary directory: %s\n' \
+                    "$dir" >&2
+                ;;
+            *)
+                printf '[-] Warning: refusing unexpected cleanup path: %s\n' \
+                    "$dir" >&2
+                ;;
+        esac
+    done
+
+    exit "$build_status"
+}
+
+trap cleanup_build_dirs EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
 MAIN=$(readlink -f "$KERNEL_DIR/..")
 CLANG_DIR="$MAIN/toolchains/clang"
 OUT_DIR="$KERNEL_DIR/out"
@@ -1225,7 +1261,11 @@ fi
 # ==========================================
 # Build
 # ==========================================
-CPUS=$(nproc --all)
+CPUS="${BUILD_JOBS:-$(nproc --all)}"
+if ! [[ "$CPUS" =~ ^[1-9][0-9]*$ ]]; then
+    echo "[-] BUILD_JOBS must be a positive integer (received: $CPUS)"
+    exit 2
+fi
 MAKE_ARGS=(
     "-j${CPUS}" "O=${OUT_DIR}" "CC=clang" "LD=ld.lld" "AR=llvm-ar" "NM=llvm-nm"
     "OBJCOPY=llvm-objcopy" "OBJDUMP=llvm-objdump" "STRIP=llvm-strip"
@@ -1237,7 +1277,6 @@ echo "[+] Building with ${CPUS} threads..."
 make "${MAKE_ARGS[@]}" || { echo "[-] Build failed!"; exit 1; }
 
 # Build and stage loadable modules for the separate NetHunter module ZIP.
-MODULES_STAGE_DIR=""
 MODULES_RELEASE_DIR=""
 KERNEL_RELEASE=""
 
@@ -1438,6 +1477,7 @@ fi
 
 # Remove only this build's unique temporary directory.
 rm -rf -- "$TEMP_DIR"
+TEMP_DIR=""
 
 # Copy to release dir without replacing previous artifacts.
 mkdir -p "$KERNEL_DIR/Onyx-Elite-NetHunter-Release"
@@ -1560,6 +1600,7 @@ if [ "$NETHUNTER" == "on" ]; then
     fi
 
     rm -rf -- "$NH_MODULE_STAGE"
+NH_MODULE_STAGE=""
 
     echo "[+] Combined NetHunter BakaSU module packaged and verified."
     echo "[+] Kernel release: $KERNEL_RELEASE"
@@ -1579,6 +1620,7 @@ if [ "$GITHUB_ACTIONS" == "true" ]; then
     echo "ZIP_PATH=$KERNEL_DIR/$ZIP_NAME" >> "$GITHUB_ENV"
     echo "ZIP_NAME=$ZIP_NAME" >> "$GITHUB_ENV"
     [ "$KPM" == "on" ] && echo "KPM_SUPERKEY=$KPM_SUPERKEY" >> "$GITHUB_ENV"
+    [ -n "$KERNEL_RELEASE" ] && echo "KERNEL_RELEASE=$KERNEL_RELEASE" >> "$GITHUB_ENV"
 fi
 
 BUILD_END=$(date +"%s")

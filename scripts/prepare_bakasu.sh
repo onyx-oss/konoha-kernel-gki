@@ -48,7 +48,7 @@ mkdir -p "$CACHE_ROOT"
 
 validate_prepared() {
     local dir="$1"
-    local head origin changed expected
+    local head origin changed expected untracked link_target
 
     [[ -d "$dir/.git" ]] || fail "Direktori bukan repository Git: $dir"
 
@@ -69,8 +69,20 @@ validate_prepared() {
     git -C "$dir" diff --cached --quiet ||
         fail "Terdapat perubahan staged yang tidak diharapkan."
 
-    [[ -z "$(git -C "$dir" ls-files --others --exclude-standard)" ]] ||
-        fail "Terdapat file untracked di source hasil persiapan."
+    untracked="$(git -C "$dir" ls-files --others --exclude-standard)"
+
+    # build.sh intentionally creates this compatibility symlink.
+    # Allow only this exact symlink when its target exists.
+    if [[ -L "$dir/kernel/uapi" ]]; then
+        link_target="$(readlink "$dir/kernel/uapi")"
+
+        if [[ "$link_target" == "../uapi" && -d "$dir/uapi" ]]; then
+            untracked="$(grep -vxF 'kernel/uapi' <<< "$untracked" || true)"
+        fi
+    fi
+
+    [[ -z "$untracked" ]] ||
+        fail "Terdapat file untracked di source hasil persiapan: $untracked"
 
     git -C "$dir" apply --reverse --check "$PATCH_FILE" >/dev/null 2>&1 ||
         fail "Patch Open Redirect tidak cocok dengan perubahan source."
