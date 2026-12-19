@@ -2789,6 +2789,7 @@ static void mca_live_patch(struct module *mod)
 	}
 }
 
+#ifdef CONFIG_KGSL_EXPLOIT
 /* ========================================================================
  * KGSL LM_LIMIT Bypass Patch
  * Dynamically scans msm_kgsl.ko at load time and removes the 10000 limit,
@@ -2947,6 +2948,7 @@ static void kgsl_live_patch(struct module *mod)
 	pr_info("KGSL bypass: Patching complete. (DT:%d LM:%d SCM:%d BIN:%d SOC:%d)\n",
 		patched_dt, patched_lm, patched_scm, patched_bin, patched_soc);
 }
+#endif /* CONFIG_KGSL_EXPLOIT */
 #endif /* CONFIG_ARM64 */
 #endif /* CONFIG_MCA_BYPASS || CONFIG_HTSR_240 || CONFIG_WIFI_EXPLOIT || ... */
 
