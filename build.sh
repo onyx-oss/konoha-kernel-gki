@@ -1534,7 +1534,7 @@ if [ "$NETHUNTER" == "on" ]; then
 
     (
         cd "$NH_MODULE_STAGE" &&
-        zip -q -r9 "$NH_MODULE_ZIP" \
+        zip -q -r1 "$NH_MODULE_ZIP" \
             module.prop kernel.release service.sh lib system LICENCE.rtlwifi_firmware.txt
     ) || {
         echo "[-] NetHunter BakaSU module ZIP creation failed."
