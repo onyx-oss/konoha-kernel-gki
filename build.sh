@@ -570,7 +570,8 @@ else
         python3 "$KERNEL_DIR/scripts/patch_susfs_kstat.py" "$KERNEL_DIR" || exit 1
         python3 "$KERNEL_DIR/scripts/patch_susfs_open_redirect_statfs.py" "$KERNEL_DIR/fs/susfs.c" || exit 1
         # Apply SUSFS v2.4.0 proc namespace and fdinfo compatibility.
-        python3 "$KERNEL_DIR/scripts/patch_susfs_proc_compat.py" || exit 1
+        python3 "$KERNEL_DIR/scripts/patch_susfs_proc_compat.py" \
+            "$SUSFS_DIR/kernel_patches/50_add_susfs_in_gki-android15-6.6.patch" || exit 1
         # Install audited Open Redirect REMOVE implementation.
         python3 "$KERNEL_DIR/scripts/patch_susfs_open_redirect_remove.py" || exit 1
 

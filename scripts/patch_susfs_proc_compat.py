@@ -4,7 +4,8 @@ import re
 import sys
 
 ROOT = Path(__file__).resolve().parent.parent
-PATCH = ROOT / ".root_modules/susfs4ksu/kernel_patches/50_add_susfs_in_gki-android15-6.6.patch"
+DEFAULT_PATCH = ROOT / ".root_modules/susfs4ksu/kernel_patches/50_add_susfs_in_gki-android15-6.6.patch"
+PATCH = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else DEFAULT_PATCH
 NS = ROOT / "fs/proc_namespace.c"
 FD = ROOT / "fs/proc/fd.c"
 
@@ -13,6 +14,9 @@ def fail(message):
     raise SystemExit(1)
 
 def extract_namespace_patch():
+    if not PATCH.is_file():
+        fail(f"File patch SUSFS tidak ditemukan: {PATCH}")
+
     text = PATCH.read_text()
     marker = "diff --git a/fs/proc_namespace.c b/fs/proc_namespace.c\n"
     start = text.find(marker)
