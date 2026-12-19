@@ -2838,7 +2838,7 @@ static void kgsl_live_patch(struct module *mod)
 	bool patched_lm = false, patched_scm = false, patched_bin = false, patched_soc = false;
 	int patched_dt = 0;
 
-	if (!mod || !mod->name || strcmp(mod->name, "msm_kgsl") != 0)
+	if (!mod || !mod->name[0] || strcmp(mod->name, "msm_kgsl") != 0)
 		return;
 
 	/* 1. Identify Firmware Version via scmversion */
